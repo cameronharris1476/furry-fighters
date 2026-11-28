@@ -3,21 +3,27 @@ import { ENEMY_NAMES, scaleEnemy, type EnemyKind, type Tune } from "./balance";
 import { forActors, moveCircle, type Collider } from "./physics";
 
 const geo = {
-  sphere: new THREE.SphereGeometry(1, 8, 6),
+  sphere: new THREE.SphereGeometry(1, 14, 10),
   box: new THREE.BoxGeometry(1, 1, 1),
-  cyl: new THREE.CylinderGeometry(1, 1, 1, 6),
-  cone: new THREE.ConeGeometry(1, 1, 6),
+  cyl: new THREE.CylinderGeometry(1, 0.82, 1, 10),
+  cone: new THREE.ConeGeometry(1, 1, 8),
   plane: new THREE.PlaneGeometry(1, 1),
-  shadow: new THREE.CircleGeometry(1, 10),
+  shadow: new THREE.CircleGeometry(1, 12),
 };
 geo.shadow.rotateX(-Math.PI / 2);
 
-const matCache = new Map<number, THREE.MeshLambertMaterial>();
-function shared(hex: number, emissive = 0): THREE.MeshLambertMaterial {
+const matCache = new Map<number, THREE.MeshStandardMaterial>();
+function shared(hex: number, emissive = 0): THREE.MeshStandardMaterial {
   const key = hex + emissive * 17;
   let m = matCache.get(key);
   if (!m) {
-    m = new THREE.MeshLambertMaterial({ color: hex, emissive, emissiveIntensity: emissive ? 0.8 : 0 });
+    m = new THREE.MeshStandardMaterial({
+      color: hex,
+      roughness: emissive ? 0.35 : 0.68,
+      metalness: 0.04,
+      emissive,
+      emissiveIntensity: emissive ? 0.85 : 0,
+    });
     matCache.set(key, m);
   }
   return m;
@@ -85,7 +91,7 @@ export interface Enemy {
   group: THREE.Group;
   bar: THREE.Group;
   barFg: THREE.Mesh;
-  bodyMat: THREE.MeshLambertMaterial;
+  bodyMat: THREE.MeshStandardMaterial;
   barMat: THREE.MeshBasicMaterial;
   parts: {
     legL: THREE.Group;
@@ -138,7 +144,9 @@ function mesh(
 function limb(parent: THREE.Object3D, color: number, x: number, y: number, len: number, rad: number): THREE.Group {
   const pivot = new THREE.Group();
   pivot.position.set(x, y, 0);
-  mesh(pivot, geo.cyl, shared(color), 0, -len / 2, 0, rad, len, rad);
+  mesh(pivot, geo.sphere, shared(color), 0, 0, 0, rad * 1.15, rad * 1.05, rad * 1.15);
+  mesh(pivot, geo.cyl, shared(color), 0, -len * 0.48, 0, rad, len * 0.92, rad);
+  mesh(pivot, geo.sphere, shared(color), 0, -len, 0.02, rad * 1.25, rad * 0.7, rad * 1.45);
   parent.add(pivot);
   return pivot;
 }
@@ -160,11 +168,11 @@ interface Look {
   emissiveEye?: number;
 }
 
-function humanoid(look: Look): { group: THREE.Group; parts: Enemy["parts"]; bodyMat: THREE.MeshLambertMaterial; height: number } {
+function humanoid(look: Look): { group: THREE.Group; parts: Enemy["parts"]; bodyMat: THREE.MeshStandardMaterial; height: number } {
   const group = new THREE.Group();
   const b = look.bulk;
   const h = look.tall;
-  const bodyMat = new THREE.MeshLambertMaterial({ color: look.body });
+  const bodyMat = new THREE.MeshStandardMaterial({ color: look.body, roughness: 0.62, metalness: 0.03 });
   const body = mesh(group, geo.sphere, bodyMat, 0, 0.92 * h, 0, 0.34 * b, 0.32 * h, 0.4 * b);
   mesh(group, geo.sphere, shared(look.belly), 0, 0.86 * h, 0.16 * b, 0.2 * b, 0.16 * h, 0.12 * b);
   const head = new THREE.Group();
@@ -205,9 +213,9 @@ function humanoid(look: Look): { group: THREE.Group; parts: Enemy["parts"]; body
   return { group, parts: { legL, legR, armL, armR, head, tail, body }, bodyMat, height: 1.5 * h };
 }
 
-function makeChud(): { group: THREE.Group; parts: Enemy["parts"]; bodyMat: THREE.MeshLambertMaterial; height: number } {
+function makeChud(): { group: THREE.Group; parts: Enemy["parts"]; bodyMat: THREE.MeshStandardMaterial; height: number } {
   const group = new THREE.Group();
-  const bodyMat = new THREE.MeshLambertMaterial({ color: 0xf2a27c });
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0xf2a27c, roughness: 0.7, metalness: 0.02 });
   const belly = mesh(group, geo.sphere, bodyMat, 0, 1.15, 0.08, 1.15, 0.72, 0.95);
   mesh(group, geo.sphere, shared(0xffd8c2), 0, 1.1, 0.72, 0.55, 0.42, 0.28);
   mesh(group, geo.box, shared(0xf7f4ef), 0, 1.28, 0.55, 1.35, 0.42, 0.55);
@@ -231,9 +239,9 @@ function makeChud(): { group: THREE.Group; parts: Enemy["parts"]; bodyMat: THREE
   return { group, parts: { legL, legR, armL, armR, belly, head }, bodyMat, height: 3.05 };
 }
 
-function makeNyx(): { group: THREE.Group; parts: Enemy["parts"]; bodyMat: THREE.MeshLambertMaterial; height: number } {
+function makeNyx(): { group: THREE.Group; parts: Enemy["parts"]; bodyMat: THREE.MeshStandardMaterial; height: number } {
   const group = new THREE.Group();
-  const bodyMat = new THREE.MeshLambertMaterial({ color: 0x221824 });
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x221824, roughness: 0.45, metalness: 0.08 });
   mesh(group, geo.sphere, bodyMat, 0, 1.35, 0, 0.42, 0.72, 0.36);
   const head = new THREE.Group();
   head.position.set(0, 2.15, 0);
@@ -259,7 +267,7 @@ function makeNyx(): { group: THREE.Group; parts: Enemy["parts"]; bodyMat: THREE.
   return { group, parts: { legL, legR, armL, armR, head, tail }, bodyMat, height: 2.6 };
 }
 
-function buildMesh(kind: EnemyKind): { group: THREE.Group; parts: Enemy["parts"]; bodyMat: THREE.MeshLambertMaterial; height: number } {
+function buildMesh(kind: EnemyKind): { group: THREE.Group; parts: Enemy["parts"]; bodyMat: THREE.MeshStandardMaterial; height: number } {
   if (kind === "chud") return makeChud();
   if (kind === "nyx") return makeNyx();
   const looks: Record<"fox" | "bear" | "thrower" | "cat", Look> = {

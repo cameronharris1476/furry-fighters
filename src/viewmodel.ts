@@ -9,7 +9,7 @@ export interface Viewmodel {
 }
 
 function box(parent: THREE.Group, mats: THREE.Material[], color: number, x: number, y: number, z: number, w: number, h: number, d: number): void {
-  const mat = new THREE.MeshBasicMaterial({ color });
+  const mat = new THREE.MeshStandardMaterial({ color, roughness: color === 0xffb703 || color === 0xff8bd2 ? 0.35 : 0.55, metalness: 0.22 });
   mats.push(mat);
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
   mesh.position.set(x, y, z);

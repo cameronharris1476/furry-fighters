@@ -135,6 +135,8 @@ function groundSheet(color: number, accent: number, w: number, d: number, y: num
   if (!g) throw new Error("canvas");
   g.fillStyle = `#${color.toString(16).padStart(6, "0")}`;
   g.fillRect(0, 0, 256, 256);
+  g.fillStyle = "rgba(0,0,0,0.14)";
+  g.fillRect(0, 0, 256, 256);
   const accentCss = `#${accent.toString(16).padStart(6, "0")}`;
   for (let i = 0; i < 90; i++) {
     g.fillStyle = accentCss;
@@ -146,7 +148,7 @@ function groundSheet(color: number, accent: number, w: number, d: number, y: num
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(w / 6, d / 6);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const mat = new THREE.MeshLambertMaterial({ map: tex });
+  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, metalness: 0 });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = y;
@@ -248,8 +250,9 @@ function finish(d: Draft): THREE.Mesh {
   const merged = mergeGeometries(d.parts, false);
   if (!merged) throw new Error("map merge failed");
   d.parts.forEach((g) => g.dispose());
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0.02 });
   const mesh = new THREE.Mesh(merged, mat);
+  mesh.receiveShadow = true;
   d.group.add(mesh);
   disposables.push(merged, mat);
   return mesh;
@@ -366,7 +369,7 @@ function beach(): MapRuntime {
   finish(d);
   d.group.add(skyDome(0x7ec8ff, 0xf6d7a4));
   const hemi = new THREE.HemisphereLight(0xfff4dc, 0xc4a36e, 1.45);
-  const sun = new THREE.DirectionalLight(0xfff7ea, 2.8);
+  const sun = new THREE.DirectionalLight(0xfff7ea, 1.45);
   sun.position.set(22, 30, 10);
   d.group.add(hemi, sun);
   return {
@@ -482,7 +485,7 @@ function swamp(): MapRuntime {
   finish(d);
   d.group.add(skyDome(0x6d8a74, 0x1c2820));
   const hemi = new THREE.HemisphereLight(0xd5e7cf, 0x3a4a34, 1.45);
-  const sun = new THREE.DirectionalLight(0xe7f0dc, 2.05);
+  const sun = new THREE.DirectionalLight(0xe7f0dc, 1.25);
   sun.position.set(-12, 18, 8);
   const lamp = new THREE.PointLight(0xffb703, 18, 9, 2);
   lamp.position.set(11, 2.2, 10.5);
@@ -687,12 +690,28 @@ function club(reducedMotion: boolean): MapRuntime {
   };
 }
 
+function dressLights(group: THREE.Group): void {
+  group.traverse((obj) => {
+    const light = obj as THREE.DirectionalLight;
+    if (!light.isDirectionalLight || light.castShadow) return;
+    light.castShadow = true;
+    light.shadow.mapSize.set(1024, 1024);
+    light.shadow.camera.near = 0.5;
+    light.shadow.camera.far = 90;
+    light.shadow.camera.left = -36;
+    light.shadow.camera.right = 36;
+    light.shadow.camera.top = 36;
+    light.shadow.camera.bottom = -36;
+    light.shadow.bias = -0.0004;
+  });
+}
+
 export function buildMap(id: MapId, reducedMotion: boolean): MapRuntime {
   disposables.length = 0;
   windowSerial = 0;
-  if (id === "beach") return beach();
-  if (id === "swamp") return swamp();
-  return club(reducedMotion);
+  const map = id === "beach" ? beach() : id === "swamp" ? swamp() : club(reducedMotion);
+  dressLights(map.group);
+  return map;
 }
 
 export function disposeMap(map: MapRuntime): void {

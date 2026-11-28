@@ -31,8 +31,8 @@ const box = new THREE.BoxGeometry(1, 1, 1);
 const sphere = new THREE.SphereGeometry(1, 8, 6);
 const cyl = new THREE.CylinderGeometry(1, 1, 1, 7);
 
-function mat(hex: number): THREE.MeshLambertMaterial {
-  return new THREE.MeshLambertMaterial({ color: hex });
+function mat(hex: number): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({ color: hex, roughness: 0.66, metalness: 0.03 });
 }
 
 function mesh(parent: THREE.Object3D, geo: THREE.BufferGeometry, color: number, x: number, y: number, z: number, sx: number, sy: number, sz: number): THREE.Mesh {
@@ -83,6 +83,10 @@ export function buildFolk(id: FolkId, name?: string): FolkRig {
   head.position.set(0, 1.52, 0);
   bob.add(head);
   mesh(head, sphere, look.skin, 0, 0.16, 0, 0.2, 0.22, 0.2);
+  mesh(head, sphere, 0xf4efe6, -0.07, 0.18, 0.16, 0.045, 0.03, 0.02);
+  mesh(head, sphere, 0xf4efe6, 0.07, 0.18, 0.16, 0.045, 0.03, 0.02);
+  mesh(head, sphere, 0x1a120c, -0.07, 0.18, 0.175, 0.02, 0.02, 0.015);
+  mesh(head, sphere, 0x1a120c, 0.07, 0.18, 0.175, 0.02, 0.02, 0.015);
   if (id === "boone") mesh(head, sphere, look.hair, 0, 0.02, 0.1, 0.16, 0.12, 0.12);
   if (id === "rusty") mesh(head, sphere, look.hair, 0, 0.12, -0.12, 0.16, 0.2, 0.16);
   if (id === "dale") {

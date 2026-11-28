@@ -51,6 +51,7 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { Hud, type HudState, type ShopModel } from "./ui";
 import { buildGun, type Viewmodel } from "./viewmodel";
 import { FOLK, buildFolk, disposeFolk, folkById, poseFolk, type FolkId, type FolkRig } from "./folk";
@@ -295,7 +296,14 @@ export class Game {
     });
     if (!this.renderer.getContext()) throw new Error("WebGL unavailable");
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 0.82;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setClearColor(0x140c18, 1);
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
     this.scene.add(this.camera);
     this.ringGeo.rotateX(-Math.PI / 2);
     this.spawnPools();
@@ -2033,7 +2041,7 @@ export class Game {
   private makeWindow(def: WindowDef): LiveWindow {
     const group = new THREE.Group();
     const planks: THREE.Mesh[] = [];
-    const mat = new THREE.MeshLambertMaterial({ color: 0xc48945 });
+    const mat = plankMaterial();
     for (let i = 0; i < def.maxBoards; i++) {
       const alongX = def.axis === "x";
       const mesh = new THREE.Mesh(
@@ -3106,6 +3114,30 @@ function shareOrigin(): string {
   if (url.pathname.endsWith("index.html")) url.pathname = url.pathname.slice(0, -"index.html".length);
   if (!url.pathname.endsWith("/")) url.pathname += "/";
   return url.origin + url.pathname;
+}
+
+function plankMaterial(): THREE.MeshStandardMaterial {
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 64;
+  const g = canvas.getContext("2d");
+  if (g) {
+    g.fillStyle = "#c48945";
+    g.fillRect(0, 0, 64, 64);
+    for (let y = 0; y < 64; y += 4) {
+      g.strokeStyle = y % 8 === 0 ? "#8d5a32" : "#e0b36a";
+      g.globalAlpha = 0.45;
+      g.beginPath();
+      g.moveTo(0, y);
+      g.lineTo(64, y + 1);
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return new THREE.MeshStandardMaterial({ map: tex, color: 0xffffff, roughness: 0.78, metalness: 0.02 });
 }
 
 function lerpAngle(a: number, b: number, t: number): number {
