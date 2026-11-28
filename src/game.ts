@@ -358,6 +358,7 @@ export class Game {
   private hitKick = 0;
   private hurtDir = 0;
   private flashT = 0;
+  private impacts: { mesh: THREE.Mesh; life: number }[] = [];
   private stepT = 0;
   private lookSensitivity = 1.15;
   private fireSensitivity = 0.9;
@@ -544,6 +545,7 @@ export class Game {
     if (!paused) {
       this.simulate(dt, edges);
       this.stepDolls(dt);
+      this.tickImpacts(dt);
     } else this.positionCamera();
     for (const e of this.enemies) {
       if (e.netPuppet) {
@@ -888,8 +890,9 @@ export class Game {
     this.traceFromGun = true;
     this.drawAimTracer(ox, oy, oz, _aim.x, _aim.y, _aim.z, gun.range);
     for (let i = 0; i < gun.pellets; i++) {
-      this.pelletDir(_aim, spread, _shot);
-      const shot = this.firePellet(_origin, _shot, gun.damage, gun.range, gun.falloff, mul);
+      if (i === 0) _shot.copy(_aim);
+      else this.pelletDir(_aim, spread, _shot);
+      const shot = this.firePellet(_origin, _shot, gun.damage, gun.range, gun.falloff, mul, i === 0);
       if (shot !== "miss") landed = true;
       if (shot === "head") headed = true;
     }
@@ -931,7 +934,7 @@ export class Game {
     out.normalize();
   }
 
-  private firePellet(origin: THREE.Vector3, dir: THREE.Vector3, damage: number, range: number, falloff: number, headMul: number): "head" | "body" | "miss" {
+  private firePellet(origin: THREE.Vector3, dir: THREE.Vector3, damage: number, range: number, falloff: number, headMul: number, center = false): "head" | "body" | "miss" {
     const ox = origin.x;
     const oy = origin.y;
     const oz = origin.z;
@@ -957,7 +960,10 @@ export class Game {
       const from = this.tracerStart(ox, oy, oz);
       this.tracer(from.x, from.y, from.z, hx, hy, hz);
     }
-    if (!hit) return "miss";
+    if (!hit) {
+      if (center && best < range - 0.05) this.markImpact(hx, hy, hz, dir);
+      return "miss";
+    }
     const mul = head ? Math.max(2.5, headMul) : 1;
     let dmg = damage * mul;
     if (falloff > 0) dmg *= 1 - Math.min(1, best / falloff) * 0.75;
@@ -980,7 +986,8 @@ export class Game {
       _aim.set(dx, dy, dz);
       if (_aim.lengthSq() < 1e-8) _aim.set(0, 0, -1);
       _aim.normalize();
-      this.pelletDir(_aim, spread, _shot);
+      if (i === 0) _shot.copy(_aim);
+      else this.pelletDir(_aim, spread, _shot);
       let dist = Math.min(range, 36);
       let pelletHead = false;
       let hitThis = false;
@@ -1975,6 +1982,33 @@ export class Game {
       b.mat.color.setHex(color);
       b.mesh.visible = true;
       left -= 1;
+    }
+  }
+
+  private markImpact(x: number, y: number, z: number, dir: THREE.Vector3): void {
+    let slot = this.impacts.find((mark) => mark.life <= 0);
+    if (!slot) {
+      const mesh = new THREE.Mesh(
+        new THREE.RingGeometry(0.07, 0.16, 24),
+        new THREE.MeshBasicMaterial({ color: 0xffe14a, side: THREE.DoubleSide, depthTest: true }),
+      );
+      mesh.visible = false;
+      mesh.renderOrder = 3;
+      this.scene.add(mesh);
+      slot = { mesh, life: 0 };
+      this.impacts.push(slot);
+    }
+    slot.life = 4;
+    slot.mesh.visible = true;
+    slot.mesh.position.set(x - dir.x * 0.045, y - dir.y * 0.045, z - dir.z * 0.045);
+    slot.mesh.lookAt(x - dir.x * 2, y - dir.y * 2, z - dir.z * 2);
+  }
+
+  private tickImpacts(dt: number): void {
+    for (const mark of this.impacts) {
+      if (mark.life <= 0) continue;
+      mark.life -= dt;
+      if (mark.life <= 0) mark.mesh.visible = false;
     }
   }
 
