@@ -48,6 +48,14 @@ function inside(box, hud, name) {
 
 const landscape = await measure("landscape", "47px 21px 34px 59px");
 inside(landscape.boxes["btn-fire"], landscape.hud, "fire landscape");
+const fire = landscape.boxes["btn-fire"];
+const fireMid = (fire.y + fire.b) / 2;
+const fromBottom = landscape.hud.b - fireMid;
+assert(fromBottom > landscape.hud.h * 0.38 && fromBottom < landscape.hud.h * 0.68, `fire not at thumb height ${JSON.stringify(fire)}`);
+assert(fire.w >= 96 && fire.h >= 96, `fire too small ${JSON.stringify(fire)}`);
+const cluster = landscape.boxes.cluster;
+const overlap = !(fire.r < cluster.x || fire.x > cluster.r || fire.b < cluster.y || fire.y > cluster.b);
+assert(!overlap, `fire overlaps the other buttons ${JSON.stringify({ fire, cluster })}`);
 inside(landscape.boxes["topbar"], landscape.hud, "topbar landscape");
 inside(landscape.boxes["cluster"], landscape.hud, "cluster landscape");
 inside(landscape.boxes.chatInput, landscape.hud, "chat input landscape");

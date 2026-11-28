@@ -628,17 +628,6 @@ export class Hud {
       return Number.isFinite(n) ? n : 0;
     };
     hud.style.padding = `${edge("top")}px ${edge("right")}px ${edge("bottom")}px ${edge("left")}px`;
-    const cluster = document.getElementById("cluster");
-    if (cluster) {
-      const box = hud.getBoundingClientRect();
-      const fire = document.getElementById("btn-fire");
-      const target = fire && getComputedStyle(fire).display !== "none" ? fire : cluster;
-      const rect = target.getBoundingClientRect();
-      if (rect.width > 0 && (rect.right > box.right - 4 || rect.bottom > box.bottom - 4 || rect.top < box.top + 4 || rect.left < box.left + 4)) {
-        cluster.style.right = "8px";
-        cluster.style.bottom = "8px";
-      }
-    }
   }
 
   private tallyWave = -1;

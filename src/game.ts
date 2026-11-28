@@ -41,6 +41,7 @@ import {
 import { createEnemy, disposeEnemy, hurtboxes, syncEnemy, updateEnemy, type Enemy } from "./actors";
 import { AudioBus } from "./audio";
 import { Input, wantsTouchUi } from "./input";
+import { nextGateIndex } from "./gates";
 import { buildMap, disposeMap, pushFromSeals, playerSeals, type MapRuntime, type WindowDef } from "./maps";
 import { buildNav, findPath, type NavGrid } from "./nav";
 import { resolveQuality } from "./quality";
@@ -788,6 +789,8 @@ export class Game {
     this.breakLeft = 0;
     const scale = threatScale(this.partyCount());
     this.queue = planWave(this.wave, DIFFICULTY[this.difficulty].count * scale.count);
+    this.gateLoads = this.windows.map(() => 0);
+    this.gateCursor = 0;
     this.phase = "playing";
     this.spawnT = 0.15;
     this.audio.wave();
@@ -810,9 +813,10 @@ export class Game {
       this.addEnemy(e);
     } else {
       const gate = this.pickGate();
-      const n = this.enemies.filter((en) => en.alive && en.gateId === gate.id).length;
-      const ox = gate.outX + (gate.axis === "x" ? (n - 1) * 0.62 : 0);
-      const oz = gate.outZ + (gate.axis === "z" ? (n - 1) * 0.62 : 0);
+      const slot = (this.gateLoads[this.windows.indexOf(gate)] ?? 1) - 1;
+      const along = ((slot % 3) - 1) * 0.55;
+      const ox = gate.outX + (gate.axis === "x" ? along : 0);
+      const oz = gate.outZ + (gate.axis === "z" ? along : 0);
       const e = createEnemy(kind, this.wave, ox, oz, this.enemyTune());
       e.outX = ox;
       e.outZ = oz;
@@ -2142,17 +2146,15 @@ export class Game {
     this.nav = buildNav(forActors(this.worldColliders()), b.minX, b.maxX, b.minZ, b.maxZ, 0.9, 0.46);
   }
 
+  private gateLoads: number[] = [];
+  private gateCursor = 0;
+
   private pickGate(): LiveWindow {
-    let best = this.windows[0];
-    let bestN = Infinity;
-    for (const w of this.windows) {
-      const n = this.enemies.filter((e) => e.alive && e.gateId === w.id).length;
-      if (n < bestN) {
-        best = w;
-        bestN = n;
-      }
-    }
-    return best;
+    if (this.gateLoads.length !== this.windows.length) this.gateLoads = this.windows.map(() => 0);
+    const pick = nextGateIndex(this.gateLoads, this.gateCursor);
+    this.gateLoads[pick.index] += 1;
+    this.gateCursor = pick.nextCursor;
+    return this.windows[pick.index];
   }
 
   private pushOutOfBarricades(): void {

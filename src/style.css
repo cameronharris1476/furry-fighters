@@ -562,16 +562,22 @@ body.touch-ui #btn-fire { display: block; }
   box-shadow: 0 3px #8a6230;
 }
 #btn-fire {
-  width: 78px;
-  height: 78px;
+  position: absolute;
+  right: 16px;
+  bottom: 156px;
+  width: 104px;
+  height: 104px;
   border-radius: 50%;
   border: 0;
-  background: var(--hot);
+  background: rgba(255, 61, 122, 0.55);
   color: white;
   font-weight: 900;
-  letter-spacing: 0.04em;
-  box-shadow: 0 4px #8a1240;
+  font-size: 18px;
+  letter-spacing: 0.06em;
+  opacity: 0.58;
+  z-index: 7;
   touch-action: none;
+  pointer-events: auto;
 }
 #cluster {
   position: absolute;
