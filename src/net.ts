@@ -15,6 +15,7 @@ export interface ShotPacket {
   range: number;
   falloff: number;
   seq: number;
+  head?: number;
 }
 
 export interface AbilityPacket {
@@ -30,6 +31,7 @@ export interface AbilityPacket {
   damage: number;
   radius: number;
   slow: number;
+  push?: number;
 }
 
 export interface RemoteState {
@@ -80,6 +82,9 @@ export interface WorldSnap {
   bangs: { id: string; shot: ShotPacket }[];
   difficulty?: string;
   party?: number;
+  throws?: { x: number; y: number; z: number; vx: number; vy: number; vz: number }[];
+  splats?: { x: number; y: number; z: number; head: boolean; by: string }[];
+  hurts?: { id: string; x: number; z: number }[];
 }
 
 type ClientMsg =

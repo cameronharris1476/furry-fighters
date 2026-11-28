@@ -41,6 +41,14 @@ const hud = new Hud({
     localStorage.setItem("furry-front-look", String(v));
     game.setLookSensitivity(v);
   },
+  onMusic: (v) => {
+    localStorage.setItem("furry-front-music", String(v));
+    game.setMusicVolume(v);
+  },
+  onSfx: (v) => {
+    localStorage.setItem("furry-front-sfx", String(v));
+    game.setSfxVolume(v);
+  },
   onMuteMenu: () => game.toggleMute(),
   onSkipCase: () => hud.skipCase(),
   onCaseOk: () => game.closeCase(),

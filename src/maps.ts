@@ -295,10 +295,10 @@ function beach(): MapRuntime {
   addBox(d, 0xe4c88a, 0, -0.25, -2, 78, 0.5, 64);
   addBox(d, 0xd7b56e, 0, 0.05, 20, 70, 0.12, 10);
   d.group.add(groundSheet(0xe6c78a, 0xc4a06a, 68, 52, 0.03));
-  const gapW = 2.8;
-  wallRunX(d, 0xc9a56a, -28, -32, 32, 1.05, 2.5, [-22, -8, 12, 26], gapW);
+  const gapW = 3.4;
+  wallRunX(d, 0xc9a56a, -28, -32, 32, 1.05, 2.5, [-22, -8, 26], gapW);
   wallRunZ(d, 0xc9a56a, -32, -28, 22, 1.05, 2.5, [-16, 0, 16], gapW);
-  wallRunZ(d, 0xc9a56a, 32, -28, 22, 1.05, 2.5, [-14, 4, 18], gapW);
+  wallRunZ(d, 0xc9a56a, 32, -28, 22, 1.05, 2.5, [-14, 18], gapW);
   solid(d, 0xc9a56a, 0, -31.4, 68, 0.8, 2.6);
   solid(d, 0xc9a56a, -35.2, -3, 0.8, 56, 2.6);
   solid(d, 0xc9a56a, 35.2, -3, 0.8, 56, 2.6);
@@ -314,13 +314,11 @@ function beach(): MapRuntime {
   const beachWindows = [
     makeWindow(-22, -28, -22, -29.7, -22, -26, "x", gapW),
     makeWindow(-8, -28, -8, -29.7, -8, -26, "x", gapW),
-    makeWindow(12, -28, 12, -29.7, 12, -26, "x", gapW),
     makeWindow(26, -28, 26, -29.7, 26, -26, "x", gapW),
     makeWindow(-32, -16, -33.7, -16, -30, -16, "z", gapW),
     makeWindow(-32, 0, -33.7, 0, -30, 0, "z", gapW),
     makeWindow(-32, 16, -33.7, 16, -30, 16, "z", gapW),
     makeWindow(32, -14, 33.7, -14, 30, -14, "z", gapW),
-    makeWindow(32, 4, 33.7, 4, 30, 4, "z", gapW),
     makeWindow(32, 18, 33.7, 18, 30, 18, "z", gapW),
   ];
 
@@ -427,9 +425,9 @@ function swamp(): MapRuntime {
   mangrove(d, 14, -14, 0.8);
   mangrove(d, -15, 14, 0.95);
 
-  const swampGap = 2.7;
-  wallRunX(d, 0x2c3828, -28, -26, 26, 1, 1.8, [-18, -4, 12], swampGap);
-  wallRunX(d, 0x2c3828, 28, -26, 26, 1, 1.8, [-14, 2, 16], swampGap);
+  const swampGap = 3.3;
+  wallRunX(d, 0x2c3828, -28, -26, 26, 1, 1.8, [-18, 12], swampGap);
+  wallRunX(d, 0x2c3828, 28, -26, 26, 1, 1.8, [-14, 16], swampGap);
   wallRunZ(d, 0x2c3828, -28, -28, 28, 1, 1.8, [-12, 8], swampGap);
   wallRunZ(d, 0x2c3828, 28, -28, 28, 1, 1.8, [-8, 14], swampGap);
   solid(d, 0x243028, 0, -31.2, 60, 0.7, 1.8);
@@ -443,10 +441,8 @@ function swamp(): MapRuntime {
   solid(d, 0x3e4a34, -8, -8, 1.4, 2.4, 0.7);
   const swampWindows = [
     makeWindow(-18, -28, -18, -29.6, -18, -26, "x", swampGap),
-    makeWindow(-4, -28, -4, -29.6, -4, -26, "x", swampGap),
     makeWindow(12, -28, 12, -29.6, 12, -26, "x", swampGap),
     makeWindow(-14, 28, -14, 29.6, -14, 26, "x", swampGap),
-    makeWindow(2, 28, 2, 29.6, 2, 26, "x", swampGap),
     makeWindow(16, 28, 16, 29.6, 16, 26, "x", swampGap),
     makeWindow(-28, -12, -29.6, -12, -26, -12, "z", swampGap),
     makeWindow(-28, 8, -29.6, 8, -26, 8, "z", swampGap),
@@ -510,9 +506,9 @@ function swamp(): MapRuntime {
 function club(reducedMotion: boolean): MapRuntime {
   const d: Draft = { parts: [], colliders: [], group: new THREE.Group() };
   addBox(d, 0x16141e, 0, -0.2, 0, 56, 0.4, 56);
-  const clubGap = 2.6;
-  wallRunX(d, 0x1a1424, -24, -22, 22, 0.9, 4.2, [-16, -4, 10], clubGap);
-  wallRunX(d, 0x1a1424, 24, -22, 22, 0.9, 4.2, [-12, 2, 14], clubGap);
+  const clubGap = 3.2;
+  wallRunX(d, 0x1a1424, -24, -22, 22, 0.9, 4.2, [-16, 10], clubGap);
+  wallRunX(d, 0x1a1424, 24, -22, 22, 0.9, 4.2, [-12, 14], clubGap);
   wallRunZ(d, 0x1a1424, -24, -24, 24, 0.9, 4.2, [-10, 8], clubGap);
   wallRunZ(d, 0x1a1424, 24, -24, 24, 0.9, 4.2, [-6, 12], clubGap);
   solid(d, 0x100c16, 0, -26.6, 50, 0.6, 4.4);
@@ -526,10 +522,8 @@ function club(reducedMotion: boolean): MapRuntime {
   solid(d, 0x241820, -5, -6, 1.8, 0.7, 0.65);
   const clubWindows = [
     makeWindow(-16, -24, -16, -25.6, -16, -22.2, "x", clubGap),
-    makeWindow(-4, -24, -4, -25.6, -4, -22.2, "x", clubGap),
     makeWindow(10, -24, 10, -25.6, 10, -22.2, "x", clubGap),
     makeWindow(-12, 24, -12, 25.6, -12, 22.2, "x", clubGap),
-    makeWindow(2, 24, 2, 25.6, 2, 22.2, "x", clubGap),
     makeWindow(14, 24, 14, 25.6, 14, 22.2, "x", clubGap),
     makeWindow(-24, -10, -25.6, -10, -22.2, -10, "z", clubGap),
     makeWindow(-24, 8, -25.6, 8, -22.2, 8, "z", clubGap),
@@ -689,7 +683,7 @@ export function playerSeals(w: WindowDef): Collider[] {
   const len = Math.hypot(ix, iz) || 1;
   const nx = ix / len;
   const nz = iz / len;
-  const thick = 1.8;
+  const thick = 1.12;
   const span = w.width + 0.15;
   const outDist = Math.hypot(w.outX - w.x, w.outZ - w.z);
   const pocket = outDist + 2.4;

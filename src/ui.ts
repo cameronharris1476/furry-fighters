@@ -52,6 +52,8 @@ export interface HudHooks {
   onMenu: () => void;
   onSens: (v: number) => void;
   onLookSens: (v: number) => void;
+  onMusic: (v: number) => void;
+  onSfx: (v: number) => void;
   onMuteMenu: () => void;
   onSkipCase: () => void;
   onCaseOk: () => void;
@@ -129,9 +131,14 @@ export class Hud {
     sens?.addEventListener("input", () => this.hooks.onSens(Number(sens.value)));
     const look = document.getElementById("look-sens") as HTMLInputElement | null;
     look?.addEventListener("input", () => this.hooks.onLookSens(Number(look.value)));
+    const music = document.getElementById("music-vol") as HTMLInputElement | null;
+    music?.addEventListener("input", () => this.hooks.onMusic(Number(music.value)));
+    const sfx = document.getElementById("sfx-vol") as HTMLInputElement | null;
+    sfx?.addEventListener("input", () => this.hooks.onSfx(Number(sfx.value)));
     const openSettings = () => document.getElementById("settings")?.classList.add("on");
     document.getElementById("btn-settings")?.addEventListener("click", openSettings);
     document.getElementById("btn-settings-shop")?.addEventListener("click", openSettings);
+    document.getElementById("btn-settings-hud")?.addEventListener("click", openSettings);
     document.getElementById("btn-settings-close")?.addEventListener("click", () => {
       document.getElementById("settings")?.classList.remove("on");
     });
@@ -140,6 +147,7 @@ export class Hud {
   private bindRevive(el: HTMLElement): void {
     const down = (e: Event) => {
       if (e.cancelable) e.preventDefault();
+      document.getElementById("revive-arc")?.style.setProperty("--p", "0");
       this.hooks.onReviveDown();
     };
     const up = () => this.hooks.onReviveUp();
@@ -186,6 +194,20 @@ export class Hud {
     const sens = document.getElementById("look-sens") as HTMLInputElement | null;
     if (sens) sens.value = String(v);
     const read = document.getElementById("look-sens-value");
+    if (read) read.textContent = (Number.isFinite(v) ? v : 1).toFixed(2);
+  }
+
+  setMusicVolume(v: number): void {
+    const sens = document.getElementById("music-vol") as HTMLInputElement | null;
+    if (sens) sens.value = String(v);
+    const read = document.getElementById("music-value");
+    if (read) read.textContent = (Number.isFinite(v) ? v : 0.75).toFixed(2);
+  }
+
+  setSfxVolume(v: number): void {
+    const sens = document.getElementById("sfx-vol") as HTMLInputElement | null;
+    if (sens) sens.value = String(v);
+    const read = document.getElementById("sfx-value");
     if (read) read.textContent = (Number.isFinite(v) ? v : 1).toFixed(2);
   }
 
@@ -269,7 +291,16 @@ export class Hud {
       const label = document.getElementById("revive-label");
       if (label) label.textContent = s.reviveLabel || "Revive";
       const arc = document.getElementById("revive-arc");
-      if (arc) arc.style.strokeDashoffset = String(94.2 * (1 - Math.max(0, Math.min(1, s.revivePct))));
+      if (arc) {
+        const pct = s.reviveLabel ? Math.max(0, Math.min(1, s.revivePct)) : 0;
+        arc.style.setProperty("--p", pct.toFixed(4));
+      }
+    }
+    const low = document.getElementById("lowhp");
+    if (low) {
+      const ratio = s.maxHp > 0 ? s.hp / s.maxHp : 1;
+      const bleed = ratio >= 0.45 ? 0 : (0.45 - ratio) / 0.45;
+      low.style.setProperty("--v", bleed.toFixed(3));
     }
     const bleed = document.getElementById("bleed");
     if (bleed) {
@@ -321,16 +352,15 @@ export class Hud {
     this.toastTimer++;
   }
 
-  hurt(): void {
+  hurt(angle = 0): void {
     const el = document.getElementById("hurt");
     el?.classList.add("on");
     window.setTimeout(() => el?.classList.remove("on"), 180);
-  }
-
-  hit(): void {
-    const el = document.getElementById("hitmark");
-    el?.classList.add("on");
-    window.setTimeout(() => el?.classList.remove("on"), 140);
+    const dir = document.getElementById("hurt-dir");
+    if (!dir) return;
+    dir.style.transform = `rotate(${angle}rad)`;
+    dir.classList.add("on");
+    window.setTimeout(() => dir.classList.remove("on"), 280);
   }
 
   openShop(model: ShopModel): void {

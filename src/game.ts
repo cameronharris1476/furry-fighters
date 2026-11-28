@@ -23,7 +23,9 @@ import {
   rewardById,
   rollReward,
   rollStrip,
+  headshotMul,
   shockDamage,
+  shockPush,
   shockRadius,
   slowDuration,
   teamCoinMul,
@@ -222,6 +224,10 @@ export class Game {
   private guestHits = 0;
   private fxSeen = 0;
   private recentBangs: { id: string; shot: ShotPacket }[] = [];
+  private recentSplats: { x: number; y: number; z: number; head: boolean; by: string }[] = [];
+  private recentHurts: { id: string; x: number; z: number }[] = [];
+  private bloodSeen = 0;
+  private throwGhosts: { mesh: THREE.Mesh; x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number }[] = [];
   private bangSeen = new Map<string, number>();
   private nextNid = 1;
   private netSendT = 0;
@@ -245,6 +251,8 @@ export class Game {
   private time = 0;
   private shake = 0;
   private kick = 0;
+  private hitKick = 0;
+  private hurtDir = 0;
   private flashT = 0;
   private stepT = 0;
   private sensitivity = 0.65;
@@ -309,6 +317,10 @@ export class Game {
     const muted = localStorage.getItem("furry-front-mute") === "1";
     this.audio.setMuted(muted);
     this.hud.setMuteLabel(muted);
+    const music = Number(localStorage.getItem("furry-front-music"));
+    const sfx = Number(localStorage.getItem("furry-front-sfx"));
+    this.setMusicVolume(Number.isFinite(music) ? music : 0.75);
+    this.setSfxVolume(Number.isFinite(sfx) ? sfx : 1);
     this.resize();
     window.addEventListener("resize", () => this.resize());
   }
@@ -331,6 +343,7 @@ export class Game {
     this.hud.closeShop();
     this.hud.closeCase();
     this.hud.showMenu(this.bests(), continueLabel(loadSave()));
+    this.audio.setScene("menu");
     this.buildDiorama();
   }
 
@@ -368,6 +381,7 @@ export class Game {
     this.phase = "countdown";
     this.countT = opts?.instant ? 0 : 1.6;
     this.hud.banner("GET READY");
+    this.audio.setScene("fight");
     if (opts?.difficulty) this.difficulty = opts.difficulty;
     else if (this.session.role !== "client") this.difficulty = readDifficulty();
     if (opts?.instant) this.beginWave();
@@ -377,6 +391,7 @@ export class Game {
 
   private frame(): void {
     const dt = Math.min(0.05, this.clock.getDelta());
+    this.audio.drive();
     const edges = this.input.consumeEdges();
     if (edges.mute) this.toggleMute();
     if (edges.shop) this.tryShop();
@@ -392,7 +407,8 @@ export class Game {
       this.render();
       return;
     }
-    const soloPause = this.session.role === "solo" && this.overlay !== null;
+    const settingsOn = document.getElementById("settings")?.classList.contains("on") ?? false;
+    const soloPause = this.session.role === "solo" && (this.overlay !== null || settingsOn);
     const paused = soloPause || this.freeze || document.hidden || this.phase === "gameover";
     if (!paused) this.simulate(dt, edges);
     else this.positionCamera();
@@ -426,7 +442,6 @@ export class Game {
     this.aimPitchRate = THREE.MathUtils.damp(this.aimPitchRate, pitchTarget, 9, dt);
     this.player.yaw -= this.aimYawRate * dt;
     this.player.pitch = THREE.MathUtils.clamp(this.player.pitch - this.aimPitchRate * dt, -1.15, 1.15);
-    this.aimAssist(dt);
     if (this.session.role === "client") {
       this.clientSim(dt, edges);
       return;
@@ -551,9 +566,10 @@ export class Game {
     this.camera.position.set(p.x + (Math.random() - 0.5) * mag * 0.07, p.y + 1.55 + bob + (Math.random() - 0.5) * mag * 0.05, p.z);
     this.camera.rotation.order = "YXZ";
     this.camera.rotation.y = p.yaw;
-    this.camera.rotation.x = p.pitch;
-    this.camera.rotation.z = 0;
+    this.camera.rotation.x = p.pitch - this.hitKick * 0.2;
+    this.camera.rotation.z = Math.sin(this.hurtDir) * this.hitKick * 0.08;
     this.shake = Math.max(0, this.shake - 0.016 * 2.2);
+    this.hitKick = Math.max(0, this.hitKick - 0.016 * 7);
   }
 
   private tryFire(dt: number): void {
@@ -595,19 +611,30 @@ export class Game {
         spread: gun.spread,
         range: gun.range,
         falloff: gun.falloff,
+        head: headshotMul(this.build),
       });
-      if (this.paintShot(ox, oy, oz, _aim.x, _aim.y, _aim.z, gun.pellets, gun.spread, gun.range)) {
-        this.hud.hit();
+      const painted = this.paintShot(ox, oy, oz, _aim.x, _aim.y, _aim.z, gun.pellets, gun.spread, gun.range);
+      if (painted !== "miss") {
         this.audio.hit();
+        if (painted === "head") this.audio.headshot();
       }
       return;
     }
     const spread = THREE.MathUtils.degToRad(gun.spread);
     this.creditId = null;
     _origin.set(ox, oy, oz);
+    let landed = false;
+    let headed = false;
+    const mul = headshotMul(this.build);
     for (let i = 0; i < gun.pellets; i++) {
       this.pelletDir(_aim, spread, _shot);
-      this.firePellet(_origin, _shot, gun.damage, gun.range, gun.falloff);
+      const shot = this.firePellet(_origin, _shot, gun.damage, gun.range, gun.falloff, mul);
+      if (shot !== "miss") landed = true;
+      if (shot === "head") headed = true;
+    }
+    if (landed) {
+      this.audio.hit();
+      if (headed) this.audio.headshot();
     }
     this.noteBang("host", {
       ox,
@@ -642,7 +669,7 @@ export class Game {
     out.normalize();
   }
 
-  private firePellet(origin: THREE.Vector3, dir: THREE.Vector3, damage: number, range: number, falloff: number): boolean {
+  private firePellet(origin: THREE.Vector3, dir: THREE.Vector3, damage: number, range: number, falloff: number, headMul: number): "head" | "body" | "miss" {
     const ox = origin.x;
     const oy = origin.y;
     const oz = origin.z;
@@ -661,27 +688,34 @@ export class Game {
         }
       }
     }
-    this.tracer(ox, oy, oz, ox + dir.x * best, oy + dir.y * best, oz + dir.z * best);
-    if (!hit) return false;
-    let dmg = damage * (head ? 1.75 : 1);
+    const hx = ox + dir.x * best;
+    const hy = oy + dir.y * best;
+    const hz = oz + dir.z * best;
+    this.tracer(ox, oy, oz, hx, hy, hz);
+    if (!hit) return "miss";
+    const mul = head ? Math.max(2.5, headMul) : 1;
+    let dmg = damage * mul;
     if (falloff > 0) dmg *= 1 - Math.min(1, best / falloff) * 0.75;
     dmg *= this.shooterAura(this.creditId, ox, oz);
     this.damageEnemy(hit, dmg, this.creditId);
-    this.hud.hit();
-    this.audio.hit();
-    return true;
+    this.blood(hx, hy, hz, head);
+    this.noteSplat(hx, hy, hz, head, this.creditId || "host");
+    return head ? "head" : "body";
   }
 
-  private paintShot(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, pellets: number, spreadDeg: number, range: number): boolean {
+  private paintShot(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, pellets: number, spreadDeg: number, range: number): "head" | "body" | "miss" {
     const spread = THREE.MathUtils.degToRad(spreadDeg);
     const n = Math.max(1, Math.min(16, pellets | 0));
     let touched = false;
+    let head = false;
     for (let i = 0; i < n; i++) {
       _aim.set(dx, dy, dz);
       if (_aim.lengthSq() < 1e-8) _aim.set(0, 0, -1);
       _aim.normalize();
       this.pelletDir(_aim, spread, _shot);
       let dist = Math.min(range, 36);
+      let pelletHead = false;
+      let hitThis = false;
       const walls = this.map?.colliders ?? [];
       if (walls.length) dist = Math.min(dist, firstWall(ox, oy, oz, _shot.x, _shot.y, _shot.z, walls, dist));
       for (const e of this.enemies) {
@@ -690,14 +724,21 @@ export class Game {
           const t = raySphere(ox, oy, oz, _shot.x, _shot.y, _shot.z, hb.x, hb.y, hb.z, hb.r);
           if (t !== null && t < dist) {
             dist = t;
-            touched = true;
+            hitThis = true;
+            pelletHead = hb.head;
             e.hitFlash = 1;
           }
         }
       }
+      if (hitThis) {
+        touched = true;
+        if (pelletHead) head = true;
+        this.blood(ox + _shot.x * dist, oy + _shot.y * dist, oz + _shot.z * dist, pelletHead);
+      }
       this.tracer(ox, oy, oz, ox + _shot.x * dist, oy + _shot.y * dist, oz + _shot.z * dist);
     }
-    return touched;
+    if (!touched) return "miss";
+    return head ? "head" : "body";
   }
 
   private damageEnemy(e: Enemy, dmg: number, credit: string | null = this.creditId): void {
@@ -922,6 +963,7 @@ export class Game {
   }
 
   private updateFx(dt: number): void {
+    if (this.session.role === "client") this.stepThrows(dt);
     const hurt = this.session.role === "host";
     for (const s of this.shocks) {
       s.r += s.speed * dt;
@@ -1041,25 +1083,106 @@ export class Game {
       this.player.slowT = slowDuration(this.build);
       this.audio.dash();
     } else {
-      const radius = shockRadius(this.build);
-      const dmg = shockDamage(this.build);
-      for (const e of this.enemies) {
-        if (!e.alive) continue;
-        const d = Math.hypot(e.x - this.player.x, e.z - this.player.z);
-        if (d < radius) {
-          this.damageEnemy(e, dmg * (1 - d / (radius + 0.01)));
-          const len = d || 1;
-          const nx = e.x + ((e.x - this.player.x) / len) * 2.4;
-          const nz = e.z + ((e.z - this.player.z) / len) * 2.4;
-          if (!this.map || !overlaps(nx, nz, e.radius * 0.7, this.map.colliders)) {
-            e.x = nx;
-            e.z = nz;
-          }
-        }
+      this.blastShock(this.player.x, this.player.z, shockRadius(this.build), shockDamage(this.build), shockPush(this.build), null);
+    }
+  }
+
+  private blastShock(x: number, z: number, radius: number, dmg: number, push: number, credit: string | null): void {
+    for (const e of this.enemies) {
+      if (!e.alive) continue;
+      const dx = e.x - x;
+      const dz = e.z - z;
+      const d = Math.hypot(dx, dz);
+      if (d >= radius) continue;
+      const fall = 1 - d / (radius + 0.01);
+      this.damageEnemy(e, dmg * fall, credit);
+      this.yeet(e, x, z, push * (0.4 + 0.6 * fall));
+    }
+    this.spawnShock(x, z, radius, 0x7dfff0, false, 0, 28);
+    this.spawnShock(x, z, radius * 0.55, 0xf4fffb, false, 0, 18);
+    this.burst(x, 0.85, z, 0xd8fff6, 14);
+    this.audio.explode();
+    this.shake = Math.min(1, this.shake + 0.55);
+  }
+
+  private yeet(e: Enemy, ox: number, oz: number, dist: number): void {
+    const dx = e.x - ox;
+    const dz = e.z - oz;
+    const len = Math.hypot(dx, dz) || 1;
+    const nx = dx / len;
+    const nz = dz / len;
+    let left = dist;
+    const walls = this.map?.colliders ?? [];
+    while (left > 0.15) {
+      const step = Math.min(0.4, left);
+      const x = e.x + nx * step;
+      const z = e.z + nz * step;
+      if (walls.length && overlaps(x, z, e.radius * 0.62, walls)) break;
+      e.x = x;
+      e.z = z;
+      left -= step;
+    }
+  }
+
+  private blood(x: number, y: number, z: number, head: boolean): void {
+    this.bloodSeen += 1;
+    this.burst(x, y, z, head ? 0xff2438 : 0x8e1424, head ? 11 : 5);
+    if (head) this.burst(x, y + 0.12, z, 0xffc8cc, 3);
+  }
+
+  private noteSplat(x: number, y: number, z: number, head: boolean, by: string): void {
+    this.recentSplats.push({ x, y, z, head, by });
+    if (this.recentSplats.length > 14) this.recentSplats.shift();
+  }
+
+  private flinch(kx: number, kz: number): void {
+    this.shake = Math.min(1, this.shake + 0.9);
+    this.hitKick = 1;
+    const len = Math.hypot(kx, kz);
+    const sx = len > 0.2 ? -kx : Math.sin(this.player.yaw);
+    const sz = len > 0.2 ? -kz : Math.cos(this.player.yaw);
+    this.hurtDir = Math.atan2(sx, sz) - this.player.yaw;
+    this.audio.hurt();
+    this.hud.hurt(this.hurtDir);
+  }
+
+  private syncThrows(list: { x: number; y: number; z: number; vx: number; vy: number; vz: number }[]): void {
+    while (this.throwGhosts.length < list.length) {
+      const mesh = new THREE.Mesh(this.pebble, new THREE.MeshBasicMaterial({ color: 0xd9894a }));
+      mesh.scale.setScalar(1.8);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.throwGhosts.push({ mesh, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0 });
+    }
+    this.throwGhosts.forEach((ghost, i) => {
+      const row = list[i];
+      if (!row) {
+        ghost.life = 0;
+        ghost.mesh.visible = false;
+        return;
       }
-      this.spawnShock(this.player.x, this.player.z, radius, 0x7dfff0, false, 0, 18);
-      this.audio.explode();
-      this.shake = Math.min(1, this.shake + 0.35);
+      ghost.x = row.x;
+      ghost.y = row.y;
+      ghost.z = row.z;
+      ghost.vx = row.vx;
+      ghost.vy = row.vy;
+      ghost.vz = row.vz;
+      ghost.life = 0.45;
+      ghost.mesh.position.set(row.x, row.y, row.z);
+      ghost.mesh.visible = true;
+    });
+  }
+
+  private stepThrows(dt: number): void {
+    for (const ghost of this.throwGhosts) {
+      if (!ghost.mesh.visible) continue;
+      ghost.life -= dt;
+      ghost.vy -= 14 * dt;
+      ghost.x += ghost.vx * dt;
+      ghost.y += ghost.vy * dt;
+      ghost.z += ghost.vz * dt;
+      ghost.mesh.position.set(ghost.x, ghost.y, ghost.z);
+      if (ghost.life <= 0 || ghost.y < 0.05) ghost.mesh.visible = false;
     }
   }
 
@@ -1132,6 +1255,8 @@ export class Game {
   }
 
   private hurtBody(id: string, amount: number, kx = 0, kz = 0): void {
+    this.recentHurts.push({ id, x: kx, z: kz });
+    if (this.recentHurts.length > 8) this.recentHurts.shift();
     if (id !== "host") {
       this.hurtRemote(id, amount);
       return;
@@ -1146,9 +1271,7 @@ export class Game {
     this.player.regenDelay = 4.2;
     this.player.kx += kx;
     this.player.kz += kz;
-    this.shake = Math.min(1, this.shake + 0.5);
-    this.audio.hurt();
-    this.hud.hurt();
+    this.flinch(kx, kz);
     if (this.player.hp <= 0) {
       this.player.hp = 0;
       if (this.session.role === "host" && this.session.remotes.size > 0) {
@@ -1162,6 +1285,7 @@ export class Game {
 
   private gameOver(): void {
     this.phase = "gameover";
+    this.audio.setScene("menu");
     this.overlay = null;
     this.input.fireHeld = false;
     const fresh = this.saveBest();
@@ -1581,6 +1705,24 @@ export class Game {
     this.hud.setLookSensitivity(this.lookSensitivity);
   }
 
+  setMusicVolume(v: number): void {
+    const next = THREE.MathUtils.clamp(Number.isFinite(v) ? v : 0.75, 0, 1);
+    this.audio.setMusicVolume(next);
+    this.hud.setMusicVolume(next);
+  }
+
+  setSfxVolume(v: number): void {
+    const next = THREE.MathUtils.clamp(Number.isFinite(v) ? v : 1, 0, 1);
+    this.audio.setSfxVolume(next);
+    this.hud.setSfxVolume(next);
+  }
+
+  private audioVolume(which: "music" | "sfx"): number {
+    const el = document.getElementById(which === "music" ? "music-vol" : "sfx-vol") as HTMLInputElement | null;
+    const n = Number(el?.value);
+    return Number.isFinite(n) ? n : which === "music" ? 0.75 : 1;
+  }
+
   saveRun(): void {
     if (this.phase === "gameover") return;
     const hosting = this.session.role === "host" && !!this.session.code;
@@ -1609,7 +1751,13 @@ export class Game {
       folk: this.folkId,
       name: this.session.name,
       room: hosting ? this.session.code : null,
-      settings: { aim: this.sensitivity, look: this.lookSensitivity, muted: this.audio.muted },
+      settings: {
+        aim: this.sensitivity,
+        look: this.lookSensitivity,
+        muted: this.audio.muted,
+        music: this.audioVolume("music"),
+        sfx: this.audioVolume("sfx"),
+      },
       savedAt: Date.now(),
     };
     storeSave(save);
@@ -1621,6 +1769,10 @@ export class Game {
     if (save.settings) {
       this.setSensitivity(save.settings.aim);
       this.setLookSensitivity(save.settings.look);
+      this.setMusicVolume(save.settings.music);
+      this.setSfxVolume(save.settings.sfx);
+      localStorage.setItem("furry-front-music", String(save.settings.music));
+      localStorage.setItem("furry-front-sfx", String(save.settings.sfx));
       if (save.settings.muted !== this.audio.muted) this.toggleMute();
     }
     this.setFolk(save.folk);
@@ -1700,43 +1852,6 @@ export class Game {
     this.resize();
   }
 
-  private aimAssist(dt: number): void {
-    if (!this.enemies.some((e) => e.alive && e.state !== "breach" && e.state !== "tearing")) return;
-    const cp = Math.cos(this.player.pitch);
-    const fx = -Math.sin(this.player.yaw) * cp;
-    const fy = Math.sin(this.player.pitch);
-    const fz = -Math.cos(this.player.yaw) * cp;
-    let best = 0.16;
-    let yaw = this.player.yaw;
-    let pitch = this.player.pitch;
-    const ox = this.player.x;
-    const oy = this.player.y + 1.55;
-    const oz = this.player.z;
-    for (const e of this.enemies) {
-      if (!e.alive || e.state === "breach" || e.state === "tearing") continue;
-      const dx = e.x - ox;
-      const dy = e.y + e.height * 0.55 - oy;
-      const dz = e.z - oz;
-      const dist = Math.hypot(dx, dy, dz);
-      if (dist > 26 || dist < 0.4) continue;
-      const inv = 1 / dist;
-      const dot = fx * dx * inv + fy * dy * inv + fz * dz * inv;
-      const ang = Math.acos(THREE.MathUtils.clamp(dot, -1, 1));
-      if (ang < best) {
-        const wall = this.map ? firstWall(ox, oy, oz, dx * inv, dy * inv, dz * inv, this.map.colliders, dist) : dist;
-        if (wall < dist - 0.3) continue;
-        best = ang;
-        yaw = Math.atan2(-dx, -dz);
-        pitch = Math.atan2(dy, Math.hypot(dx, dz));
-      }
-    }
-    if (best < 0.16 && (this.input.aimHeld || this.input.fireHeld)) {
-      const k = 1 - Math.exp(-dt * 6);
-      this.player.yaw = lerpAngle(this.player.yaw, yaw, k);
-      this.player.pitch = THREE.MathUtils.lerp(this.player.pitch, pitch, k);
-    }
-  }
-
   private updateRepair(dt: number): void {
     const holding = this.repairArmed || this.input.repairHeld;
     if (!holding || !this.map || this.session.role === "client") {
@@ -1781,7 +1896,7 @@ export class Game {
       if (d < limit && (!best || d < best.d)) best = { row, d };
     }
     if (!best) return { label: "", pct: 0 };
-    const pct = this.reviveHeld ? Math.max(best.row.revPct, this.localRevive) : best.row.revPct;
+    const pct = this.reviveHeld ? this.localRevive : 0;
     return { label: `Revive ${Math.ceil(best.row.bleed)}s`, pct };
   }
 
@@ -2086,6 +2201,7 @@ export class Game {
       damage: id === "grenade" ? grenadeDamage(this.build) : shockDamage(this.build),
       radius: id === "grenade" ? grenadeRadius(this.build) : shockRadius(this.build),
       slow: slowDuration(this.build),
+      push: shockPush(this.build),
     });
     if (id === "slow") this.audio.dash();
     else this.audio.explode();
@@ -2200,6 +2316,12 @@ export class Game {
       bangs: this.recentBangs.splice(0, this.recentBangs.length),
       difficulty: this.difficulty,
       party: this.partyCount(),
+      throws: this.projs
+        .filter((p) => p.kind === "throw" && p.life > 0 && !p.dead)
+        .slice(0, 12)
+        .map((p) => ({ x: p.x, y: p.y, z: p.z, vx: p.vx, vy: p.vy, vz: p.vz })),
+      splats: this.recentSplats.splice(0, this.recentSplats.length),
+      hurts: this.recentHurts.splice(0, this.recentHurts.length),
     };
   }
 
@@ -2226,9 +2348,13 @@ export class Game {
     this.applyEnemySnap(snap.enemies);
     const me = snap.players.find((p) => p.id === this.session.localId);
     if (me) {
+      const prevHp = this.player.hp;
       this.player.maxHp = me.maxHp;
       this.player.hp = me.hp;
       this.hostDown = me.down;
+      const hurt = (snap.hurts ?? []).find((row) => row.id === this.session.localId);
+      if (hurt) this.flinch(hurt.x, hurt.z);
+      else if (me.hp < prevHp - 0.4 && !me.down) this.flinch(0, 1);
       if (me.coins > this.purseSeen) {
         this.coinsN += me.coins - this.purseSeen;
         this.purseSeen = me.coins;
@@ -2241,6 +2367,12 @@ export class Game {
     }
     this.lastPlayers = snap.players;
     for (const bang of snap.bangs ?? []) this.showBang(bang.id, bang.shot);
+    this.syncThrows(snap.throws ?? []);
+    const meId = this.session.localId;
+    for (const splat of snap.splats ?? []) {
+      if (splat.by === meId) continue;
+      this.blood(splat.x, splat.y, splat.z, splat.head);
+    }
     this.syncCrew(snap.players.filter((p) => p.id !== this.session.localId));
     if (snap.over && this.phase !== "gameover") this.gameOver();
   }
@@ -2272,11 +2404,7 @@ export class Game {
       enemy.alive = snap.state !== "dead" && snap.hp > 0;
       enemy.state = snap.state;
       if (!enemy.alive) enemy.state = "dead";
-      if (wasAlive && enemy.hp < prevHp - 0.4) {
-        enemy.hitFlash = 1;
-        this.hud.hit();
-        this.audio.hit();
-      }
+      if (wasAlive && enemy.hp < prevHp - 0.4) enemy.hitFlash = 1;
       if (wasAlive && !enemy.alive) {
         this.burst(enemy.x, enemy.height * 0.6, enemy.z, enemy.boss ? 0xffb703 : 0xfff6e8, enemy.boss ? 16 : 8);
         this.audio.poof();
@@ -2318,7 +2446,8 @@ export class Game {
       if (_aim.lengthSq() < 1e-8) _aim.set(-Math.sin(remote.yaw), 0, -Math.cos(remote.yaw));
       _aim.normalize();
       this.pelletDir(_aim, spread, _shot);
-      if (this.firePellet(_origin, _shot, damage, Math.min(90, shot.range || 40), Math.max(0, shot.falloff || 0))) hit = true;
+      const landed = this.firePellet(_origin, _shot, damage, Math.min(90, shot.range || 40), Math.max(0, shot.falloff || 0), Math.min(8, Math.max(2.5, shot.head || 2.6)));
+      if (landed !== "miss") hit = true;
     }
     this.creditId = null;
     if (hit) this.guestHits += 1;
@@ -2375,16 +2504,10 @@ export class Game {
         credit: id,
       });
     } else if (ability.id === "shock") {
-      const radius = Math.min(9, Math.max(2, ability.radius || 6));
-      const dmg = Math.min(80, Math.max(1, ability.damage));
-      this.creditId = id;
-      for (const e of this.enemies) {
-        if (!e.alive) continue;
-        const d = Math.hypot(e.x - remote.x, e.z - remote.z);
-        if (d < radius) this.damageEnemy(e, dmg * (1 - d / (radius + 0.01)), id);
-      }
-      this.creditId = null;
-      this.spawnShock(remote.x, remote.z, radius, 0x7dfff0, false, 0, 18);
+      const radius = Math.min(18, Math.max(2, ability.radius || 8.8));
+      const dmg = Math.min(480, Math.max(1, ability.damage));
+      const push = Math.min(22, Math.max(4, ability.push || 9));
+      this.blastShock(remote.x, remote.z, radius, dmg, push, id);
     } else if (ability.id === "slow") {
       this.guestSlow = Math.max(this.guestSlow, Math.min(5, ability.slow || 3));
     }
@@ -2549,6 +2672,7 @@ export class Game {
 
   setReviveHeld(on: boolean): void {
     const changed = this.reviveHeld !== on;
+    if (on && !this.reviveHeld) this.localRevive = 0;
     this.reviveHeld = on;
     if (!on) this.localRevive = 0;
     if (changed && this.session.role === "client" && this.phase !== "menu" && this.phase !== "gameover") {
@@ -2811,7 +2935,16 @@ export class Game {
       pinMobs: () => {
         for (const e of game.enemies) e.speed = 0;
       },
-      fx: () => ({ shots: game.fxShots, hits: game.guestHits, seen: game.fxSeen }),
+      fx: () => ({
+        shots: game.fxShots,
+        hits: game.guestHits,
+        seen: game.fxSeen,
+        blood: game.bloodSeen,
+        throws:
+          game.session.role === "client"
+            ? game.throwGhosts.filter((g) => g.mesh.visible).length
+            : game.projs.filter((p) => p.kind === "throw" && p.life > 0 && !p.dead).length,
+      }),
       clearMobs: () => game.clearMobs(),
       freeze: (on: boolean) => {
         game.freeze = on;

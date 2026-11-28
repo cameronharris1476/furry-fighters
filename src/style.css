@@ -231,12 +231,34 @@ button { touch-action: manipulation; }
   transition: background 0.2s;
 }
 #slowtint.on { background: rgba(80, 160, 255, 0.18); }
+#lowhp {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 80px 34px rgba(160, 0, 20, var(--v, 0));
+}
 #hurt {
   position: absolute;
   inset: 0;
   box-shadow: inset 0 0 0 0 rgba(255, 0, 50, 0);
 }
 #hurt.on { box-shadow: inset 0 0 80px 16px rgba(255, 30, 60, 0.72); }
+#hurt-dir {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  width: 46vmin;
+  height: 46vmin;
+  margin-left: -23vmin;
+  margin-top: -23vmin;
+  border-radius: 50%;
+  background: conic-gradient(from -16deg, transparent 0 76%, rgba(255, 36, 64, 0.92) 86%, transparent 96%);
+  -webkit-mask: radial-gradient(circle, transparent 58%, #000 74%);
+  mask: radial-gradient(circle, transparent 58%, #000 74%);
+  opacity: 0;
+  pointer-events: none;
+}
+#hurt-dir.on { opacity: 1; }
 #topbar {
   position: absolute;
   top: calc(8px + env(safe-area-inset-top));
@@ -339,15 +361,13 @@ button#revive {
   align-items: center;
 }
 button#revive:not([hidden]) { display: inline-flex; }
-.revive-ring { width: 28px; height: 28px; transform: rotate(-90deg); flex: none; }
-.revive-ring .ring-bg { fill: none; stroke: rgba(20, 12, 24, 0.28); stroke-width: 3; }
-.revive-ring .ring-fg {
-  fill: none;
-  stroke: #142006;
-  stroke-width: 3.5;
-  stroke-linecap: round;
-  stroke-dasharray: 94.2;
-  stroke-dashoffset: 94.2;
+.revive-ring {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 50%;
+  background: conic-gradient(#142006 calc(var(--p, 0) * 360deg), rgba(20, 12, 24, 0.28) 0);
+  box-shadow: inset 0 0 0 4px rgba(20, 12, 24, 0.18);
 }
 #bleed {
   position: absolute;
@@ -422,17 +442,6 @@ button#revive:not([hidden]) { display: inline-flex; }
 }
 #cross::before { left: 7px; top: 0; width: 2px; height: 16px; }
 #cross::after { top: 7px; left: 0; height: 2px; width: 16px; }
-#hitmark {
-  position: absolute;
-  left: 50%;
-  top: 46%;
-  width: 18px;
-  height: 18px;
-  transform: translate(-50%, -50%) rotate(45deg) scale(0.6);
-  border: 2px solid #fff;
-  opacity: 0;
-}
-#hitmark.on { opacity: 1; transform: translate(-50%, -50%) rotate(45deg) scale(1); }
 #banner {
   position: absolute;
   top: 22%;
@@ -595,6 +604,18 @@ body.touch-ui #cluster { display: flex; flex-direction: row-reverse; align-items
   padding: 4px 6px;
 }
 #btn-mute.off { opacity: 0.55; }
+#btn-settings-hud {
+  pointer-events: auto;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(20, 12, 24, 0.55);
+  color: var(--cream);
+  font-size: 16px;
+  line-height: 28px;
+  padding: 0;
+}
 #ammo-label.low { color: #ff8aa8; }
 #kb-hint {
   display: block;
@@ -726,7 +747,7 @@ body.touch-ui #kb-hint { display: none; }
 }
 .settings-card h2 { margin: 0 0 10px; font-size: 26px; }
 .settings-card .sens { margin: 0 0 6px; }
-#sens { width: 100%; margin: 4px 0 8px; touch-action: pan-x; }
+#sens, #look-sens, #music-vol, #sfx-vol { width: 100%; margin: 4px 0 8px; touch-action: pan-x; }
 #btn-settings, #btn-settings-shop {
   width: 38px;
   height: 38px;

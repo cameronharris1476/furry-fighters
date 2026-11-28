@@ -166,6 +166,13 @@ const struck = await host.evaluate((id) => {
   return { hp: fox ? fox.hp : 0, alive: !!fox, hits: window.__game.fx().hits, seen: window.__game.fx().seen };
 }, target.id);
 assert(struck.hits >= 1, `host never applied a guest hit ${JSON.stringify({ target, struck, guestFx })}`);
+const marks = await guest.evaluate(() => ({
+  hitmark: !!document.getElementById("hitmark"),
+  blood: window.__game.fx().blood,
+  gear: !!document.getElementById("btn-settings-hud"),
+  music: !!document.getElementById("music-vol"),
+}));
+assert(marks.hitmark === false && marks.blood > 0 && marks.gear && marks.music, `blood or settings missing ${JSON.stringify(marks)}`);
 assert(!struck.alive || struck.hp === 0, `guest aim-stick shots did not kill the off-origin fox ${JSON.stringify({ target, struck, guestFx })}`);
 await host.waitForTimeout(400);
 const money = {
@@ -198,6 +205,20 @@ const movedAfter = await guest.evaluate(() => ({
 assert(movedAfter.phase === "playing", `guest paused while host shopped (${movedAfter.phase})`);
 assert(movedAfter.pos !== movedAt, `enemies froze while the host shopped ${movedAt} -> ${movedAfter.pos}`);
 await host.evaluate(() => window.__game.closeShop());
+await host.evaluate(() => {
+  window.__game.quiet();
+  window.__game.clearMobs();
+  window.__game.spawn("thrower", 0, -14);
+  window.__game.teleport(0, -6, Math.PI, 0);
+});
+await guest.evaluate(() => window.__game.teleport(0.4, -6.2, Math.PI, 0));
+await guest.waitForFunction(() => window.__game.fx().throws > 0, undefined, { timeout: 7000 });
+await host.evaluate(() => document.getElementById("settings")?.classList.add("on"));
+const duringSettings = await guest.evaluate(() => window.__game.snapshot().enemies.map((e) => `${e.x.toFixed(2)},${e.z.toFixed(2)}`).join("|"));
+await guest.waitForTimeout(700);
+const afterSettings = await guest.evaluate(() => window.__game.snapshot().enemies.map((e) => `${e.x.toFixed(2)},${e.z.toFixed(2)}`).join("|"));
+assert(afterSettings !== duringSettings, "guest froze while host had settings open");
+await host.evaluate(() => document.getElementById("settings")?.classList.remove("on"));
 
 await host.evaluate(() => window.__game.slayAll());
 await host.waitForFunction(() => window.__game.snapshot().coins >= 125, { timeout: 5000 });
@@ -212,20 +233,25 @@ async function holdRevive(page) {
     const y = rect.top + rect.height / 2;
     const touch = new Touch({ identifier: 4, target: btn, clientX: x, clientY: y, radiusX: 2, radiusY: 2, rotationAngle: 0, force: 0.5 });
     btn.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, cancelable: true, touches: [touch], targetTouches: [touch], changedTouches: [touch] }));
-    return { ok: true, w: rect.width, h: rect.height };
+    const arc = document.getElementById("revive-arc");
+    return { ok: true, w: rect.width, h: rect.height, p: Number.parseFloat(arc?.style.getPropertyValue("--p") || "1") };
   });
   assert(started.ok && started.w > 8 && started.h > 8, `revive button missing ${JSON.stringify(started)}`);
-  await page.waitForTimeout(1100);
+  assert(started.p < 0.08, `revive ring started full ${JSON.stringify(started)}`);
+  await page.waitForTimeout(90);
+  const early = await page.evaluate(() => Number.parseFloat(document.getElementById("revive-arc")?.style.getPropertyValue("--p") || "1"));
+  assert(early < 0.2, `revive ring jumped to full ${early}`);
+  await page.waitForTimeout(1000);
   const mid = await page.evaluate(() => {
     const arc = document.getElementById("revive-arc");
     return {
-      offset: arc ? Number.parseFloat(arc.style.strokeDashoffset || "94") : 94,
+      p: arc ? Number.parseFloat(arc.style.getPropertyValue("--p") || "0") : 0,
       label: document.getElementById("revive-label")?.textContent || "",
       shown: !document.getElementById("revive")?.hidden,
     };
   });
   assert(mid.shown && mid.label.includes("Revive"), `revive prompt ${JSON.stringify(mid)}`);
-  assert(mid.offset < 80, `revive ring did not move ${JSON.stringify(mid)}`);
+  assert(mid.p > 0.15 && mid.p < 0.8, `revive ring did not fill from empty ${JSON.stringify(mid)}`);
   await page.waitForFunction(() => document.getElementById("revive")?.hidden === true, undefined, { timeout: 8000 });
   await page.evaluate(() => {
     const btn = document.getElementById("revive");

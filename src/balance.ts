@@ -209,6 +209,8 @@ export interface BuildState {
   guns: Record<WeaponId, GunBonus>;
   abilities: Record<AbilityId, number>;
   coop: Record<CoopId, number>;
+  head: number;
+  headRank: number;
 }
 
 export function createBuild(): BuildState {
@@ -230,6 +232,8 @@ export function createBuild(): BuildState {
     },
     abilities: { dash: 0, grenade: 0, slow: 0, shock: 0 },
     coop: { revive: 0, bleed: 0, reviveHp: 0, teamCoins: 0, aura: 0 },
+    head: 0,
+    headRank: 0,
   };
 }
 
@@ -287,11 +291,19 @@ export function grenadeRadius(build: BuildState): number {
 }
 
 export function shockDamage(build: BuildState): number {
-  return 48 * (1 + 0.22 * Math.max(0, build.abilities.shock - 1) + build.allDmg);
+  return 130 * (1 + 0.55 * Math.max(0, build.abilities.shock - 1) + build.allDmg);
 }
 
 export function shockRadius(build: BuildState): number {
-  return 6.4 * (1 + 0.08 * Math.max(0, build.abilities.shock - 1));
+  return 8.8 * (1 + 0.18 * Math.max(0, build.abilities.shock - 1));
+}
+
+export function shockPush(build: BuildState): number {
+  return 9.5 * (1 + 0.42 * Math.max(0, build.abilities.shock - 1));
+}
+
+export function headshotMul(build: BuildState): number {
+  return 2.6 * (1 + Math.min(2.4, Math.max(0, build.head)));
 }
 
 export function slowDuration(build: BuildState): number {
@@ -346,7 +358,8 @@ export type RewardEffect =
   | { type: "reload"; gun: WeaponId | "all"; amount: number }
   | { type: "unlock"; gun: WeaponId }
   | { type: "ability"; ability: AbilityId }
-  | { type: "coop"; id: CoopId };
+  | { type: "coop"; id: CoopId }
+  | { type: "head"; amount: number };
 
 export interface RewardTemplate {
   id: string;
@@ -376,6 +389,7 @@ export const REWARDS: RewardTemplate[] = [
   { id: "soles", name: "Squeaky Soles", rarity: "common", blurb: "+6% move speed", effect: { type: "speed", amount: 0.06 } },
   { id: "juice", name: "Juice Box", rarity: "common", blurb: "+0.6 regen", effect: { type: "regen", amount: 0.6 } },
   { id: "hot-barrel", name: "Hot Barrel", rarity: "common", blurb: "+12% sidearm damage", effect: { type: "dmg", gun: "sidearm", amount: 0.12 } },
+  { id: "keen-eye", name: "Keen Eye", rarity: "common", blurb: "Headshots hit harder", effect: { type: "head", amount: 0.18 } },
   { id: "quick-mag", name: "Quick Mag", rarity: "common", blurb: "+25% sidearm mag", effect: { type: "mag", gun: "sidearm", amount: 0.25 } },
   { id: "oiled-slide", name: "Oiled Slide", rarity: "common", blurb: "Sidearm reloads faster", effect: { type: "reload", gun: "sidearm", amount: 0.12 } },
   { id: "hair-trigger", name: "Hair Trigger", rarity: "common", blurb: "+10% sidearm fire rate", effect: { type: "rpm", gun: "sidearm", amount: 0.1 } },
@@ -385,14 +399,16 @@ export const REWARDS: RewardTemplate[] = [
   { id: "unlock-shotgun", name: "Scattergun", rarity: "rare", blurb: "Unlock the Scatter", effect: { type: "unlock", gun: "shotgun" } },
   { id: "spikes", name: "Track Spikes", rarity: "rare", blurb: "+8% move speed", effect: { type: "speed", amount: 0.08 } },
   { id: "spray-oil", name: "Spray Oil", rarity: "rare", blurb: "+12% SMG fire rate", effect: { type: "rpm", gun: "smg", amount: 0.12 } },
-  { id: "scatter-shot", name: "Buck Bundle", rarity: "rare", blurb: "+15% scatter damage", effect: { type: "dmg", gun: "shotgun", amount: 0.15 } },
+  { id: "scatter-shot", name: "Buck Bundle", rarity: "rare", blurb: "+34% scatter damage", effect: { type: "dmg", gun: "shotgun", amount: 0.34 } },
+  { id: "skull-notch", name: "Skull Notch", rarity: "rare", blurb: "Headshots hit much harder", effect: { type: "head", amount: 0.4 } },
   { id: "bandages", name: "Field Bandages", rarity: "rare", blurb: "+0.8 regen", effect: { type: "regen", amount: 0.8 } },
 
   { id: "unlock-rifle", name: "Marksman Rifle", rarity: "epic", blurb: "Unlock the Marksman", effect: { type: "unlock", gun: "rifle" } },
   { id: "unlock-dash", name: "Dash Sneakers", rarity: "epic", blurb: "Unlock dash", effect: { type: "ability", ability: "dash" } },
   { id: "unlock-grenade", name: "Party Grenade", rarity: "epic", blurb: "Unlock grenades", effect: { type: "ability", ability: "grenade" } },
   { id: "unlock-slow", name: "Slow-Mo Gum", rarity: "epic", blurb: "Unlock slow-time", effect: { type: "ability", ability: "slow" } },
-  { id: "powder", name: "Hot Powder", rarity: "epic", blurb: "+12% all damage", effect: { type: "dmg", gun: "all", amount: 0.12 } },
+  { id: "powder", name: "Hot Powder", rarity: "epic", blurb: "+50% all damage", effect: { type: "dmg", gun: "all", amount: 0.5 } },
+  { id: "deadeye", name: "Deadeye", rarity: "epic", blurb: "Headshots hit way harder", effect: { type: "head", amount: 0.7 } },
   { id: "mega-vitamins", name: "Mega Vitamins", rarity: "epic", blurb: "+60 max HP", effect: { type: "hp", amount: 60 } },
   { id: "quick-hands", name: "Quick Hands", rarity: "epic", blurb: "All reloads faster", effect: { type: "reload", gun: "all", amount: 0.1 } },
   { id: "drum-mag", name: "Drum Mag", rarity: "epic", blurb: "+20% all mags", effect: { type: "mag", gun: "all", amount: 0.2 } },
@@ -400,7 +416,8 @@ export const REWARDS: RewardTemplate[] = [
   { id: "unlock-shock", name: "Belly Drum", rarity: "legendary", blurb: "Unlock shockwave", effect: { type: "ability", ability: "shock" } },
   { id: "golden-meta", name: "Golden Metabolism", rarity: "legendary", blurb: "+80 HP and +8% speed", effect: { type: "hp", amount: 80 } },
   { id: "overclock", name: "Overclock", rarity: "legendary", blurb: "+18% all fire rate", effect: { type: "rpm", gun: "all", amount: 0.18 } },
-  { id: "mythic", name: "Mythic Powder", rarity: "legendary", blurb: "+20% all damage", effect: { type: "dmg", gun: "all", amount: 0.2 } },
+  { id: "mythic", name: "Mythic Powder", rarity: "legendary", blurb: "+90% all damage", effect: { type: "dmg", gun: "all", amount: 0.9 } },
+  { id: "crown-crack", name: "Crown Crack", rarity: "legendary", blurb: "Headshots hit enormously harder", effect: { type: "head", amount: 1.05 } },
   { id: "second-heart", name: "Second Heart", rarity: "legendary", blurb: "+30 HP and +1.4 regen", effect: { type: "regen", amount: 1.4 } },
   { id: "coop-medic", name: "Field Medic", rarity: "rare", blurb: "Co-op: faster revives", coop: true, effect: { type: "coop", id: "revive" } },
   { id: "coop-bleed", name: "Tourniquet", rarity: "rare", blurb: "Co-op: longer bleed-out", coop: true, effect: { type: "coop", id: "bleed" } },
@@ -515,6 +532,12 @@ function applyRewardCore(build: BuildState, reward: RewardTemplate): ApplyResult
       if (rank === 0) return { detail: `${label} unlocked`, hpGain: 0 };
       return { detail: `${label} ★${rank + 1}`, hpGain: 0 };
     }
+    case "head": {
+      build.head += e.amount;
+      build.headRank += 1;
+      const star = build.headRank > 1 ? ` ★${build.headRank}` : "";
+      return { detail: `${reward.name}${star}: headshots ${headshotMul(build).toFixed(1)}x`, hpGain: 0 };
+    }
   }
 }
 
@@ -594,6 +617,7 @@ export function describeBuild(build: BuildState): string[] {
   if (build.allRpm > 0) lines.push(`All fire rate +${Math.round(build.allRpm * 100)}%`);
   if (build.allMag > 0) lines.push(`All magazines +${Math.round(build.allMag * 100)}%`);
   if (build.allReload > 0) lines.push(`All reloads +${Math.round(build.allReload * 100)}%`);
+  if (build.headRank > 0) lines.push(`Headshots ★${build.headRank} · ${headshotMul(build).toFixed(1)}x`);
   for (const id of WEAPON_ORDER) {
     const g = build.guns[id];
     if (!g.owned) continue;

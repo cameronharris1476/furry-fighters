@@ -81,7 +81,9 @@
 
     <div id="hud">
       <div id="slowtint"></div>
+      <div id="lowhp"></div>
       <div id="hurt"></div>
+      <div id="hurt-dir"></div>
       <div id="mates" hidden></div>
       <header id="topbar">
         <div class="hp"><div id="hp-fill"></div></div>
@@ -92,16 +94,14 @@
         <span id="gun-label">Sidearm</span>
         <span id="ammo-label">12</span>
         <button id="btn-mute" type="button">SND</button>
+        <button id="btn-settings-hud" type="button" aria-label="Settings">⚙</button>
       </header>
       <div id="gun-pips"></div>
       <canvas id="tally" width="180" height="68"></canvas>
       <div id="next-round"></div>
       <button id="rebuild" type="button" hidden>Rebuild +10</button>
       <button id="revive" type="button" hidden>
-        <svg class="revive-ring" viewBox="0 0 36 36" aria-hidden="true">
-          <circle cx="18" cy="18" r="15" class="ring-bg"></circle>
-          <circle id="revive-arc" cx="18" cy="18" r="15" class="ring-fg"></circle>
-        </svg>
+        <span id="revive-arc" class="revive-ring" style="--p: 0"></span>
         <span id="revive-label">Revive</span>
       </button>
       <div id="bleed" hidden></div>
@@ -110,7 +110,6 @@
         <div class="track"><div id="boss-fill"></div></div>
       </div>
       <div id="cross"></div>
-      <div id="hitmark"></div>
       <div id="banner"></div>
       <div id="toasts"></div>
       <div id="prompt"></div>
@@ -188,7 +187,11 @@
     <section id="settings">
       <div class="settings-card">
         <p class="eyebrow">Settings</p>
-        <h2>Aim</h2>
+        <h2>Settings</h2>
+        <label class="sens" for="music-vol">Music <b id="music-value">0.75</b></label>
+        <input id="music-vol" type="range" min="0" max="1" step="0.05" value="0.75" />
+        <label class="sens" for="sfx-vol">Sound effects <b id="sfx-value">1.00</b></label>
+        <input id="sfx-vol" type="range" min="0" max="1" step="0.05" value="1" />
         <label class="sens" for="sens">Aim sensitivity <b id="sens-value">0.65</b></label>
         <input id="sens" type="range" min="0.3" max="1.6" step="0.05" value="0.65" />
         <p class="fine">The bottom-right stick. Low is steady. High turns faster. Holding it fires.</p>

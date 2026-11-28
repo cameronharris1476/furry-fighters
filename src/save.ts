@@ -3,13 +3,15 @@ import { createBuild } from "./balance";
 import type { FolkId } from "./folk";
 import { folkById } from "./folk";
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 const KEY = "furry-front-run";
 
 export interface RunSettings {
   aim: number;
   look: number;
   muted: boolean;
+  music: number;
+  sfx: number;
 }
 
 export interface RunSave {
@@ -77,7 +79,7 @@ export function migrate(raw: unknown): RunSave | null {
   const row = raw as Partial<RunSave> & { v?: number };
   const v = row.v ?? 0;
   if (v > SAVE_VERSION) return null;
-  if (v === 0 || v === 1 || v === 2) return normalize(row);
+  if (v === 0 || v === 1 || v === 2 || v === 3) return normalize(row);
   return null;
 }
 
@@ -113,6 +115,8 @@ function normalize(row: Partial<RunSave>): RunSave | null {
       aim: clamp(row.settings?.aim, 0.3, 1.8, 0.65),
       look: clamp(row.settings?.look, 0.35, 2.4, 1),
       muted: !!row.settings?.muted,
+      music: clamp(row.settings?.music, 0, 1, 0.75),
+      sfx: clamp(row.settings?.sfx, 0, 1, 1),
     },
     difficulty: row.difficulty === "easy" || row.difficulty === "hard" || row.difficulty === "nightmare" ? row.difficulty : "normal",
     savedAt: Number(row.savedAt) || Date.now(),
@@ -147,6 +151,8 @@ function mergeBuild(raw: Partial<BuildState> | undefined): BuildState {
   for (const id of abilities) base.abilities[id] = Math.max(0, Math.round(raw.abilities?.[id] || 0));
   const coop: CoopId[] = ["revive", "bleed", "reviveHp", "teamCoins", "aura"];
   for (const id of coop) base.coop[id] = Math.max(0, Math.round(raw.coop?.[id] || 0));
+  base.head = Math.max(0, Number(raw.head) || 0);
+  base.headRank = Math.max(0, Math.round(Number(raw.headRank) || 0));
   return base;
 }
 

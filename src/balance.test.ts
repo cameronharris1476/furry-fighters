@@ -8,6 +8,10 @@ import {
   createBuild,
   grenadeDamage,
   grenadeRadius,
+  headshotMul,
+  shockDamage,
+  shockPush,
+  shockRadius,
   jumpVelocity,
   planWave,
   reviveSeconds,
@@ -105,6 +109,29 @@ applyReward(medic, rewardById("coop-medic")!);
 assert.equal(medic.coop.revive, 2);
 assert.equal(reviveSeconds(medic, 1), 3);
 assert.ok(reviveSeconds(medic, 2) < 3);
+
+const heads = createBuild();
+assert.ok(headshotMul(heads) >= 2.5);
+applyReward(heads, rewardById("keen-eye")!);
+const oneHead = headshotMul(heads);
+applyReward(heads, rewardById("keen-eye")!);
+assert.equal(heads.headRank, 2);
+assert.ok(headshotMul(heads) > oneHead);
+const commonGun = computeGun(createBuild(), "sidearm");
+const epicBuild = createBuild();
+applyReward(epicBuild, rewardById("powder")!);
+const legendBuild = createBuild();
+applyReward(legendBuild, rewardById("mythic")!);
+assert.ok(computeGun(epicBuild, "sidearm").damage > commonGun.damage * 1.3);
+assert.ok(computeGun(legendBuild, "sidearm").damage > computeGun(epicBuild, "sidearm").damage * 1.15);
+const shock = createBuild();
+shock.abilities.shock = 1;
+assert.ok(shockDamage(shock) >= 120);
+assert.ok(shockRadius(shock) >= 8);
+assert.ok(shockPush(shock) >= 8);
+shock.abilities.shock = 2;
+assert.ok(shockDamage(shock) > 180);
+assert.ok(shockPush(shock) > shockPush({ ...shock, abilities: { ...shock.abilities, shock: 1 } }));
 
 const legendary = rollRarity(CASES[2].odds, () => 0.99);
 assert.equal(legendary, "legendary");

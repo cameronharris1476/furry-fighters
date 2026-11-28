@@ -287,9 +287,12 @@ const boards = await page.evaluate(async () => {
   window.__game.teleport(gate.inX, gate.inZ, 0, 0);
   const coins = window.__game.snapshot().coins;
   window.__game.holdRepair(true);
-  await new Promise((r) => setTimeout(r, 700));
+  let after = window.__game.snapshot();
+  for (let i = 0; i < 24 && after.windows[0].boards < gate.max; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    after = window.__game.snapshot();
+  }
   window.__game.holdRepair(false);
-  const after = window.__game.snapshot();
   const here = window.__game.player();
   const path = window.__game.path(5, -5, 5, 6);
   return { count: snap.windows.length, max: gate.max, ripped, boards: after.windows[0].boards, coins, afterCoins: after.coins, states, path, trapped, phase: after.phase, hp: after.hp, here, inn: { x: gate.inX, z: gate.inZ } };
@@ -425,7 +428,7 @@ const resumed = await page.evaluate(() => {
 assert(resumed.wave === 2, `resumed wave ${resumed.wave}`);
 assert(resumed.coins === 33, `resumed coins ${resumed.coins}`);
 assert(resumed.boards === 1, `boards not restored ${resumed.boards}`);
-assert(resumed.saved === 37 && resumed.version === 2, JSON.stringify(resumed));
+assert(resumed.saved === 37 && resumed.version === 3, JSON.stringify(resumed));
 
 if (errors.length) {
   console.error(errors.join("\n"));
