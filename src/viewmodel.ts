@@ -56,29 +56,146 @@ function flashAt(root: THREE.Object3D, owned: Bag, muzzle: THREE.Vector3): THREE
   return flash;
 }
 
+const _tip = new THREE.Vector3();
+
 function mountGlb(root: THREE.Object3D, model: THREE.Object3D): THREE.Vector3 {
   root.add(model);
+  const inRoot = () => {
+    model.updateMatrixWorld(true);
+    return root.worldToLocal(model.localToWorld(barrelTip(model)));
+  };
+  const box0 = new THREE.Box3().setFromObject(model);
+  if (inRoot().z > (box0.min.z + box0.max.z) / 2) model.rotateY(Math.PI);
   model.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(model);
   const size = box.getSize(new THREE.Vector3());
   model.position.x -= (box.min.x + box.max.x) * 0.5;
   model.position.y -= box.min.y + size.y * 0.28;
   model.position.z -= box.max.z;
-  model.updateMatrixWorld(true);
-  const fitted = new THREE.Box3().setFromObject(model);
-  return new THREE.Vector3(0, fitted.min.y + (fitted.max.y - fitted.min.y) * 0.62, fitted.min.z - 0.02);
+  return inRoot();
+}
+
+function barrelTip(root: THREE.Object3D): THREE.Vector3 {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const pts: THREE.Vector3[] = [];
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    const pos = mesh.isMesh ? mesh.geometry?.getAttribute("position") : null;
+    if (!mesh.isMesh || !pos) return;
+    mesh.updateWorldMatrix(true, false);
+    for (let i = 0; i < pos.count; i++) {
+      pts.push(_tip.fromBufferAttribute(pos as THREE.BufferAttribute, i).applyMatrix4(mesh.matrixWorld).applyMatrix4(inv).clone());
+    }
+  });
+  if (!pts.length) return new THREE.Vector3(0, 0.04, -0.2);
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const p of pts) {
+    if (p.z < minZ) minZ = p.z;
+    if (p.z > maxZ) maxZ = p.z;
+  }
+  const span = Math.max(0.001, maxZ - minZ);
+  const cluster = (end: "min" | "max") => {
+    const sel = pts.filter((p) => (end === "min" ? p.z < minZ + span * 0.08 : p.z > maxZ - span * 0.08));
+    const c = new THREE.Vector3();
+    for (const p of sel) c.add(p);
+    c.multiplyScalar(1 / Math.max(1, sel.length));
+    let reach = 0;
+    for (const p of sel) reach = Math.max(reach, Math.hypot(p.x - c.x, p.y - c.y));
+    return { c, reach };
+  };
+  const front = cluster("min");
+  const back = cluster("max");
+  const bore = front.reach <= back.reach ? front.c : back.c;
+  bore.z += front.reach <= back.reach ? -0.012 : 0.012;
+  return bore;
+}
+
+function woodMaterial(): THREE.MeshStandardMaterial {
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 128;
+  const g = canvas.getContext("2d");
+  if (g) {
+    g.fillStyle = "#a56a32";
+    g.fillRect(0, 0, 64, 128);
+    for (let y = 0; y < 128; y += 3) {
+      g.strokeStyle = y % 2 === 0 ? "rgba(70, 36, 12, 0.5)" : "rgba(220, 160, 90, 0.28)";
+      g.beginPath();
+      g.moveTo(0, y);
+      g.bezierCurveTo(16, y + 2, 40, y - 3, 64, y + 1);
+      g.stroke();
+    }
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  return new THREE.MeshStandardMaterial({ map, color: 0xc48a48, roughness: 0.62, metalness: 0 });
+}
+
+function brushedMetal(): THREE.MeshStandardMaterial {
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 64;
+  const g = canvas.getContext("2d");
+  if (g) {
+    g.fillStyle = "#b7c2cc";
+    g.fillRect(0, 0, 64, 64);
+    for (let y = 0; y < 64; y++) {
+      g.fillStyle = y % 2 === 0 ? "rgba(255,255,255,0.14)" : "rgba(40,50,60,0.18)";
+      g.fillRect(0, y, 64, 1);
+    }
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  return new THREE.MeshStandardMaterial({ map, color: 0xd5dde4, roughness: 0.38, metalness: 0.55 });
+}
+
+function tube(root: THREE.Object3D, owned: Bag, material: THREE.Material, radius: number, length: number, x: number, y: number, z: number): THREE.Mesh {
+  const geo = new THREE.CylinderGeometry(radius, radius, length, 16);
+  geo.rotateX(Math.PI / 2);
+  owned.geos.push(geo);
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.position.set(x, y, z);
+  mesh.frustumCulled = false;
+  root.add(mesh);
+  return mesh;
 }
 
 function buildSmg(root: THREE.Object3D, owned: Bag): THREE.Vector3 {
-  addBox(root, owned, 0x8d969e, 0.072, 0.07, 0.13, 0, 0.03, 0.02);
-  addBarrel(root, owned, 0xc5ccd2, 0.016, 0.07, 0, 0.046, -0.07);
-  addBarrel(root, owned, 0x5c656c, 0.022, 0.016, 0, 0.046, -0.11);
-  addBox(root, owned, 0x2a3036, 0.032, 0.16, 0.04, 0, -0.09, 0.02);
-  addBox(root, owned, 0x6b4e38, 0.034, 0.09, 0.04, 0, -0.02, 0.08);
-  addBox(root, owned, 0xb7c0c8, 0.06, 0.09, 0.016, 0, 0.05, 0.09);
-  addBox(root, owned, 0x6e5844, 0.02, 0.016, 0.045, 0, 0.075, 0.06);
-  addBox(root, owned, 0x4e565c, 0.02, 0.012, 0.08, 0, 0.072, 0);
-  return new THREE.Vector3(0, 0.046, -0.125);
+  const steel = brushedMetal();
+  const dark = new THREE.MeshStandardMaterial({ color: 0x2a2e32, roughness: 0.42, metalness: 0.72 });
+  const black = new THREE.MeshStandardMaterial({ color: 0x1b1c1e, roughness: 0.5, metalness: 0.4 });
+  const wood = woodMaterial();
+  owned.mats.push(steel, dark, black, wood);
+  const boreY = 0.034;
+  const body = tube(root, owned, steel, 0.026, 0.15, 0, boreY - 0.004, 0.01);
+  body.scale.set(1.2, 0.72, 1);
+  tube(root, owned, dark, 0.011, 0.1, 0, boreY, -0.09);
+  tube(root, owned, black, 0.015, 0.018, 0, boreY, -0.148);
+  addBox(root, owned, 0x4a5158, 0.014, 0.01, 0.11, 0, boreY + 0.026, 0.005, 0.4);
+  addBox(root, owned, 0x1b1c1e, 0.008, 0.018, 0.008, 0, boreY + 0.03, -0.13, 0.45);
+  addBox(root, owned, 0x1b1c1e, 0.016, 0.012, 0.02, 0, boreY + 0.032, 0.04, 0.45);
+  const mag = addBox(root, owned, 0x23272b, 0.02, 0.12, 0.032, 0, boreY - 0.09, -0.015, 0.4);
+  mag.rotation.x = -0.08;
+  const grip = tube(root, owned, wood, 0.015, 0.075, 0, boreY - 0.03, 0.055);
+  grip.rotation.x = 0.7;
+  const guard = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.0035, 6, 12, Math.PI), black);
+  owned.geos.push(guard.geometry);
+  guard.rotation.y = Math.PI / 2;
+  guard.position.set(0, boreY - 0.028, 0.02);
+  guard.frustumCulled = false;
+  root.add(guard);
+  const stock = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.004, 6, 14), dark);
+  owned.geos.push(stock.geometry);
+  stock.rotation.y = Math.PI / 2;
+  stock.position.set(0.012, boreY, 0.09);
+  stock.frustumCulled = false;
+  root.add(stock);
+  addBox(root, owned, 0x3a4148, 0.008, 0.012, 0.04, 0.02, boreY, -0.02, 0.35);
+  return new THREE.Vector3(0, boreY, -0.16);
 }
 
 function buildRifle(root: THREE.Object3D, owned: Bag): THREE.Vector3 {
@@ -116,19 +233,30 @@ export function buildGun(id: WeaponId): Viewmodel {
   const owned = bag();
   let muzzle = new THREE.Vector3(0, 0.04, -0.24);
   let hold = new THREE.Vector3(0.28, -0.24, -0.48);
-  const glb = id === "sidearm" ? takeGunModel(id) : null;
-  if (glb) {
+  const glb = id === "sidearm" || id === "shotgun" ? takeGunModel(id) : null;
+  if (glb && id === "shotgun") {
+    muzzle = mountGlb(root, glb);
+    hold = new THREE.Vector3(0.18, -0.16, -0.22);
+    const pumpMat = woodMaterial();
+    const pumpGeo = new THREE.CylinderGeometry(0.02, 0.02, 0.08, 12);
+    pumpGeo.rotateX(Math.PI / 2);
+    owned.mats.push(pumpMat);
+    owned.geos.push(pumpGeo);
+    const pump = new THREE.Mesh(pumpGeo, pumpMat);
+    pump.position.set(muzzle.x, muzzle.y, muzzle.z * 0.42);
+    pump.userData.pump = true;
+    pump.userData.restZ = pump.position.z;
+    pump.frustumCulled = false;
+    root.add(pump);
+  } else if (glb) {
     muzzle = mountGlb(root, glb);
     hold = new THREE.Vector3(0.26, -0.24, -0.46);
   } else if (id === "smg") {
     muzzle = buildSmg(root, owned);
-    hold = new THREE.Vector3(0.22, -0.2, -0.36);
+    hold = new THREE.Vector3(0.28, -0.22, -0.42);
   } else if (id === "rifle") {
     muzzle = buildRifle(root, owned);
     hold = new THREE.Vector3(0.18, -0.18, -0.32);
-  } else if (id === "shotgun") {
-    muzzle = buildShotgun(root, owned);
-    hold = new THREE.Vector3(0.18, -0.16, -0.22);
   } else {
     muzzle = buildPistolBoxes(root, owned);
   }
@@ -154,7 +282,11 @@ export function buildGun(id: WeaponId): Viewmodel {
   shell.visible = false;
   shell.frustumCulled = false;
   pivot.add(shell);
-  const flash = flashAt(pivot, owned, muzzle);
+  const muzzleEmpty = new THREE.Object3D();
+  muzzleEmpty.name = "muzzle";
+  muzzleEmpty.position.copy(muzzle);
+  pivot.add(muzzleEmpty);
+  const flash = flashAt(muzzleEmpty, owned, new THREE.Vector3());
   root.position.copy(hold);
   const pose = (fraction: number, shotgun: boolean) => {
     const pump = pivot.children.find((child) => child.userData.pump) as THREE.Mesh | undefined;
@@ -165,21 +297,20 @@ export function buildGun(id: WeaponId): Viewmodel {
       mag.position.copy(magHome);
       mag.rotation.set(0, 0, 0);
       shell.visible = false;
-      if (pump) pump.position.z = -0.08;
+      if (pump) pump.position.z = Number(pump.userData.restZ ?? pump.position.z);
       return;
     }
     const u = 1 - fraction;
     if (shotgun) {
       const phase = (u * 4) % 1;
-      pivot.rotation.set(-0.2, 0.05, 0);
-      pivot.position.set(0, -0.01, 0.02);
+      pivot.rotation.set(-0.12, 0.04, 0);
       mag.visible = false;
       shell.visible = phase > 0.35 && phase < 0.85;
-      shell.position.set(0.03, 0.08, 0.02);
-      if (pump) pump.position.z = -0.08 - Math.sin(phase * Math.PI) * 0.07;
+      shell.position.set(muzzle.x, muzzle.y + 0.04, muzzle.z * 0.2);
+      const restZ = Number(pump?.userData.restZ ?? -0.08);
+      if (pump) pump.position.z = restZ - Math.sin(phase * Math.PI) * 0.06;
       return;
     }
-    if (pump) pump.position.z = -0.08;
     pivot.rotation.set(Math.sin(u * Math.PI) * 0.7, 0, Math.sin(u * Math.PI) * 0.4);
     pivot.position.set(0, Math.sin(u * Math.PI) * -0.04, 0.03);
     shell.visible = false;

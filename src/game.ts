@@ -711,8 +711,8 @@ export class Game {
       this.reviveHand.visible = reaching;
       if (reaching) {
         const dip = 0.5 + Math.sin(this.time * 3) * 0.04;
-        this.reviveHand.position.set(0.12, -0.22 - dip * 0.35, -0.42);
-        this.reviveHand.rotation.set(0.9 + dip * 0.4, -0.2, 0.15);
+        this.reviveHand.position.set(0.16, -0.14 - dip * 0.08, -0.36);
+        this.reviveHand.rotation.set(0.35 + dip * 0.08, -0.55, 0.4);
       }
     }
     if (!this.hammer) return;
@@ -768,14 +768,13 @@ export class Game {
     const wrist = new THREE.Group();
     wrist.name = "wrist";
     wrist.position.set(0, 0, -0.12);
-    wrist.rotation.z = -0.25;
+    wrist.rotation.z = 1.05;
     const wristBone = new THREE.Mesh(new THREE.SphereGeometry(0.032, 14, 10), skin);
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.028, 16, 12), skin);
-    hand.scale.set(1.15, 0.62, 0.9);
-    hand.position.set(0, 0.006, -0.05);
-    const knuckles = new THREE.Mesh(new THREE.SphereGeometry(0.012, 12, 8), skin);
-    knuckles.scale.set(2.4, 0.65, 0.7);
-    knuckles.position.set(0.01, 0.024, -0.03);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.02, 14, 10), skin);
+    hand.scale.set(0.7, 0.45, 0.55);
+    hand.position.set(0, -0.004, -0.04);
+    const fingerSkin = skin.clone();
+    fingerSkin.color.set(0xc47a52);
     const leather = new THREE.MeshStandardMaterial({ color: 0x6b3a22, roughness: 0.78, metalness: 0 });
     const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.18, 14), wood);
     handle.rotation.x = Math.PI / 2;
@@ -789,22 +788,25 @@ export class Game {
     const face = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.016, 14), steel);
     face.rotation.z = Math.PI / 2;
     face.position.set(0.054, -0.01, -0.19);
-    wrist.add(wristBone, hand, knuckles, handle, wrap, head, face);
+    wrist.add(wristBone, hand, handle, wrap, head, face);
     for (let i = 0; i < 4; i++) {
-      const finger = new THREE.Group();
-      finger.position.set(0.012, 0.02, -0.04 - i * 0.022);
-      const prox = new THREE.Mesh(new THREE.CapsuleGeometry(0.0075, 0.02, 3, 8), skin);
-      prox.rotation.z = 1.15;
-      prox.position.set(0.008, 0.006, 0);
-      const tip = new THREE.Mesh(new THREE.CapsuleGeometry(0.0065, 0.014, 3, 8), skin);
-      tip.position.set(0.02, -0.012, 0);
-      tip.rotation.z = 2.1;
-      finger.add(prox, tip);
-      wrist.add(finger);
+      const curl = new THREE.Group();
+      curl.position.set(0, -0.01, -0.068 - i * 0.014);
+      const segment = (radius: number, length: number, angle: number, dist: number) => {
+        const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(radius, length, 2, 6), fingerSkin);
+        mesh.position.set(Math.sin(angle) * dist, Math.cos(angle) * dist, 0);
+        mesh.rotation.z = -angle;
+        return mesh;
+      };
+      curl.add(segment(0.0064, 0.014, 0.35, 0.02));
+      curl.add(segment(0.0058, 0.012, 1.2, 0.022));
+      curl.add(segment(0.0054, 0.011, 2.05, 0.021));
+      curl.add(segment(0.0048, 0.01, 2.85, 0.016));
+      wrist.add(curl);
     }
-    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.0085, 0.028, 3, 8), skin);
-    thumb.position.set(-0.012, 0.004, -0.07);
-    thumb.rotation.set(0.2, 0.35, 0.9);
+    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.007, 0.024, 2, 6), skin);
+    thumb.position.set(-0.018, -0.002, -0.09);
+    thumb.rotation.z = 1.15;
     wrist.add(thumb);
     elbow.add(joint, forearm, wrist);
     hammer.add(sleeveMesh, cuff, elbow);
@@ -817,13 +819,14 @@ export class Game {
     hammer.rotateY(Math.PI);
     this.hammer = hammer;
     const glass = new THREE.MeshPhysicalMaterial({
-      color: 0xd7f6ff,
-      roughness: 0.08,
+      color: 0xe9fbff,
+      roughness: 0.04,
       metalness: 0,
-      transmission: 0.65,
-      thickness: 0.02,
+      transmission: 0.85,
+      thickness: 0.04,
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.28,
+      depthWrite: false,
     });
     const fluid = new THREE.MeshStandardMaterial({
       color: 0x7dffe0,
@@ -833,21 +836,41 @@ export class Game {
       metalness: 0,
     });
     const stim = new THREE.Group();
-    const reach = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.03, 0.22, 10), sleeve);
-    reach.position.set(0, 0.04, 0.04);
-    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), skin);
-    palm.scale.set(1, 0.7, 0.8);
-    palm.position.set(0, -0.08, -0.01);
-    const vial = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.11, 12), glass);
-    vial.position.set(0.03, -0.12, -0.08);
-    vial.rotation.x = 0.7;
-    const liquid = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.07, 10), fluid);
-    liquid.position.copy(vial.position);
-    liquid.rotation.copy(vial.rotation);
-    const needle = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.002, 0.045, 6), steel);
-    needle.position.set(0.03, -0.19, -0.12);
-    needle.rotation.x = 0.7;
-    stim.add(reach, palm, vial, liquid, needle);
+    const reach = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.024, 0.12, 14), sleeve);
+    reach.rotation.x = Math.PI / 2;
+    reach.position.set(0, 0, 0.04);
+    const stimCuff = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.006, 8, 14), sleeve);
+    stimCuff.position.set(0, 0, -0.02);
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.024, 14, 10), skin);
+    palm.scale.set(0.9, 0.6, 1);
+    palm.position.set(-0.006, 0.014, -0.06);
+    const vial = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.12, 16), glass);
+    vial.rotation.x = Math.PI / 2;
+    vial.position.set(0, 0, -0.08);
+    const liquid = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.08, 14), fluid);
+    liquid.rotation.x = Math.PI / 2;
+    liquid.position.set(0, 0, -0.07);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.018, 14), steel);
+    cap.rotation.x = Math.PI / 2;
+    cap.position.set(0, 0, -0.02);
+    const needle = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.0015, 0.05, 8), steel);
+    needle.rotation.x = Math.PI / 2;
+    needle.position.set(0, 0, -0.16);
+    stim.add(reach, stimCuff, palm, vial, liquid, cap, needle);
+    for (let i = 0; i < 4; i++) {
+      const curl = new THREE.Group();
+      curl.position.set(0, 0, -0.05 - i * 0.016);
+      const segment = (radius: number, length: number, angle: number) => {
+        const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(radius, length, 2, 6), skin);
+        mesh.position.set(Math.sin(angle) * 0.022, Math.cos(angle) * 0.022, 0);
+        mesh.rotation.z = -angle;
+        return mesh;
+      };
+      curl.add(segment(0.006, 0.012, 0.4));
+      curl.add(segment(0.0054, 0.01, 1.4));
+      curl.add(segment(0.0048, 0.009, 2.4));
+      stim.add(curl);
+    }
     stim.visible = false;
     this.camera.add(stim);
     this.reviveHand = stim;
