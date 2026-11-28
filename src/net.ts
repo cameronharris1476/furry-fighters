@@ -51,6 +51,7 @@ export interface RemoteState {
   coins: number;
   bleed: number;
   revPct: number;
+  coopRank: number[];
 }
 
 export interface EnemySnap {
@@ -77,18 +78,20 @@ export interface WorldSnap {
   bonusWave: number;
   bonus: number;
   bangs: { id: string; shot: ShotPacket }[];
+  difficulty?: string;
+  party?: number;
 }
 
 type ClientMsg =
   | { t: "hello"; name: string; folk?: string }
-  | { t: "move"; x: number; y: number; z: number; yaw: number; pitch: number; repair: boolean; revive: boolean; folk?: string; shot?: ShotPacket }
+  | { t: "move"; x: number; y: number; z: number; yaw: number; pitch: number; repair: boolean; revive: boolean; folk?: string; shot?: ShotPacket; coop?: number[] }
   | { t: "shot"; shot: ShotPacket }
   | { t: "ability"; ability: AbilityPacket };
 
 type HostMsg =
-  | { t: "start"; map: MapId }
+  | { t: "start"; map: MapId; difficulty?: string }
   | { t: "full" }
-  | { t: "welcome"; color: number }
+  | { t: "welcome"; color: number; slot: number }
   | { t: "bang"; id: string; shot: ShotPacket }
   | { t: "boom"; x: number; y: number; z: number; radius: number }
   | WorldSnap;
@@ -130,7 +133,8 @@ export class Session {
   private shotSeq = 1;
   private echo: { shot: ShotPacket; left: number } | null = null;
   private placed = new Set<string>();
-  onStart: ((map: MapId) => void) | null = null;
+  slot = 0;
+  onStart: ((map: MapId, difficulty?: string) => void) | null = null;
   onSnap: ((snap: WorldSnap) => void) | null = null;
   onRoster: (() => void) | null = null;
   onHostLeft: (() => void) | null = null;
@@ -323,7 +327,7 @@ export class Session {
   }
 
   private accept(conn: DataConnection): void {
-    if (this.remotes.size >= 3) {
+    if (this.remotes.size >= 5) {
       conn.on("open", () => {
         conn.send({ t: "full" });
         conn.close();
@@ -356,9 +360,11 @@ export class Session {
           coins: 0,
           bleed: 0,
           revPct: 0,
+          coopRank: [0, 0, 0, 0, 0],
         };
         this.remotes.set(conn.peer, remote);
-        conn.send({ t: "welcome", color: remote.color });
+        const slot = this.remotes.size;
+        conn.send({ t: "welcome", color: remote.color, slot });
         this.onRoster?.();
         this.status = `${remote.name} joined.`;
       } else if (msg.t === "move") {
@@ -382,6 +388,7 @@ export class Session {
           remote.color = tagColor(remote.folk);
         }
         remote.seen = performance.now();
+        if (Array.isArray(msg.coop)) remote.coopRank = msg.coop.slice(0, 5).map((n) => Math.max(0, Math.round(Number(n) || 0)));
         if (msg.shot) this.onShot?.(conn.peer, msg.shot);
       } else if (msg.t === "shot") {
         this.onShot?.(conn.peer, msg.shot);
@@ -427,8 +434,8 @@ export class Session {
     this.conns.get("host")?.send({ t: "ability", ability });
   }
 
-  sendStart(map: MapId): void {
-    const msg: HostMsg = { t: "start", map };
+  sendStart(map: MapId, difficulty?: string): void {
+    const msg: HostMsg = { t: "start", map, difficulty };
     for (const conn of this.conns.values()) conn.send(msg);
   }
 
@@ -460,13 +467,16 @@ export class Session {
 
   private onHostPacket(msg: HostMsg): void {
     if (msg.t === "full") {
-      this.status = "That room is full (4 players).";
+      this.status = "That room is full (6 players).";
       return;
     }
-    if (msg.t === "welcome") return;
+    if (msg.t === "welcome") {
+      this.slot = Math.max(0, Math.min(5, msg.slot || 0));
+      return;
+    }
     if (msg.t === "start") {
       this.status = "Match starting.";
-      this.onStart?.(msg.map);
+      this.onStart?.(msg.map, msg.difficulty);
       return;
     }
     if (msg.t === "bang") {

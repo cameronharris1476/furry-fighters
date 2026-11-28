@@ -46,6 +46,13 @@
         </div>
         <p class="fine">Add to Home Screen for a fullscreen icon. Headphones help — the sounds are synthesized.</p>
       </div>
+      <div class="map-col">
+      <div class="diffs" id="diffs">
+        <button type="button" data-diff="easy">Easy</button>
+        <button type="button" data-diff="normal" class="on">Normal</button>
+        <button type="button" data-diff="hard">Hard</button>
+        <button type="button" data-diff="nightmare">Nightmare</button>
+      </div>
       <div class="maps">
         <button class="map-card beach" type="button" data-map="beach">
           <span class="swatch"></span>
@@ -69,11 +76,13 @@
           <b id="best-club">No clears yet</b>
         </button>
       </div>
+      </div>
     </section>
 
     <div id="hud">
       <div id="slowtint"></div>
       <div id="hurt"></div>
+      <div id="mates" hidden></div>
       <header id="topbar">
         <div class="hp"><div id="hp-fill"></div></div>
         <span id="hp-text">100</span>

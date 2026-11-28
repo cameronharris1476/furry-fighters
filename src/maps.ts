@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { MapId } from "./balance";
-import type { Collider } from "./physics";
+import { overlaps, type Collider } from "./physics";
 
 export interface WindowDef {
   id: number;
@@ -292,17 +292,17 @@ function waterMaterial(shallow: number, deep: number): THREE.ShaderMaterial {
 
 function beach(): MapRuntime {
   const d: Draft = { parts: [], colliders: [], group: new THREE.Group() };
-  addBox(d, 0xe4c88a, 0, -0.25, 0, 60, 0.5, 56);
-  addBox(d, 0xd7b56e, 0, 0.05, 14.2, 56, 0.12, 8);
-  d.group.add(groundSheet(0xe6c78a, 0xc4a06a, 46, 34, 0.03));
+  addBox(d, 0xe4c88a, 0, -0.25, -2, 78, 0.5, 64);
+  addBox(d, 0xd7b56e, 0, 0.05, 20, 70, 0.12, 10);
+  d.group.add(groundSheet(0xe6c78a, 0xc4a06a, 68, 52, 0.03));
   const gapW = 2.8;
-  wallRunX(d, 0xc9a56a, -18.6, -22, 22, 1.05, 2.5, [-10, 8], gapW);
-  wallRunZ(d, 0xc9a56a, -22.2, -18.6, 15.5, 1.05, 2.5, [-8, 6], gapW);
-  wallRunZ(d, 0xc9a56a, 22.2, -18.6, 15.5, 1.05, 2.5, [-6, 8], gapW);
-  solid(d, 0xc9a56a, 0, -21.4, 48, 0.8, 2.6);
-  solid(d, 0xc9a56a, -24.4, -1, 0.8, 40, 2.6);
-  solid(d, 0xc9a56a, 24.4, -1, 0.8, 40, 2.6);
-  solid(d, 0xecd7a4, 0, 16.6, 46, 0.7, 0.55);
+  wallRunX(d, 0xc9a56a, -28, -32, 32, 1.05, 2.5, [-22, -8, 12, 26], gapW);
+  wallRunZ(d, 0xc9a56a, -32, -28, 22, 1.05, 2.5, [-16, 0, 16], gapW);
+  wallRunZ(d, 0xc9a56a, 32, -28, 22, 1.05, 2.5, [-14, 4, 18], gapW);
+  solid(d, 0xc9a56a, 0, -31.4, 68, 0.8, 2.6);
+  solid(d, 0xc9a56a, -35.2, -3, 0.8, 56, 2.6);
+  solid(d, 0xc9a56a, 35.2, -3, 0.8, 56, 2.6);
+  solid(d, 0xecd7a4, 0, 24.2, 66, 0.8, 0.7);
   solid(d, 0xd7b56a, 5, 3.4, 5.2, 0.45, 1.15);
   solid(d, 0xd7b56a, 8.4, 0.6, 0.45, 4.2, 1.15);
   solid(d, 0xc9a56a, 5, -2.1, 5.2, 0.45, 1.05);
@@ -312,12 +312,16 @@ function beach(): MapRuntime {
   solid(d, 0xb98143, -6, -8, 1.3, 1.3, 0.85);
   solid(d, 0xa88870, 15, 2, 1.2, 2.2, 1.1);
   const beachWindows = [
-    makeWindow(-10, -18.6, -10, -20.2, -10, -16.6, "x", gapW),
-    makeWindow(8, -18.6, 8, -20.2, 8, -16.6, "x", gapW),
-    makeWindow(-22.2, -8, -23.4, -8, -20.2, -8, "z", gapW),
-    makeWindow(-22.2, 6, -23.4, 6, -20.2, 6, "z", gapW),
-    makeWindow(22.2, -6, 23.4, -6, 20.2, -6, "z", gapW),
-    makeWindow(22.2, 8, 23.4, 8, 20.2, 8, "z", gapW),
+    makeWindow(-22, -28, -22, -29.7, -22, -26, "x", gapW),
+    makeWindow(-8, -28, -8, -29.7, -8, -26, "x", gapW),
+    makeWindow(12, -28, 12, -29.7, 12, -26, "x", gapW),
+    makeWindow(26, -28, 26, -29.7, 26, -26, "x", gapW),
+    makeWindow(-32, -16, -33.7, -16, -30, -16, "z", gapW),
+    makeWindow(-32, 0, -33.7, 0, -30, 0, "z", gapW),
+    makeWindow(-32, 16, -33.7, 16, -30, 16, "z", gapW),
+    makeWindow(32, -14, 33.7, -14, 30, -14, "z", gapW),
+    makeWindow(32, 4, 33.7, 4, 30, 4, "z", gapW),
+    makeWindow(32, 18, 33.7, 18, 30, 18, "z", gapW),
   ];
 
   const wood = 0xc48945;
@@ -336,6 +340,13 @@ function beach(): MapRuntime {
   palm(d, 15, -6, 2.8);
   palm(d, -16, 8, 3.4);
   palm(d, 9, -13, 3.2);
+  palm(d, -24, -8, 3.2);
+  palm(d, 24, 12, 3.4);
+  palm(d, -18, 16, 2.8);
+  solid(d, 0xb98143, -22, -12, 2.6, 1.4, 1.1);
+  solid(d, 0xa88870, 22, 8, 1.5, 3.4, 1.2);
+  solid(d, 0x9a8f88, -20, 12, 3.2, 1.2, 1);
+  solid(d, 0x8d9398, 18, -20, 1.3, 2.8, 1.05);
   solid(d, 0xb98143, 3.2, -1.5, 0.9, 0.9, 0.7);
   solid(d, 0xa87438, 4.3, -2.2, 0.7, 0.7, 0.55);
   solid(d, 0x9aa8b2, 11.5, 7.2, 0.9, 0.9, 1.5);
@@ -348,9 +359,9 @@ function beach(): MapRuntime {
   d.group.add(shackSign);
 
   const oceanMat = waterMaterial(0x3ec6ea, 0x1a6fbf);
-  const ocean = new THREE.Mesh(new THREE.PlaneGeometry(70, 36), oceanMat);
+  const ocean = new THREE.Mesh(new THREE.PlaneGeometry(90, 28), oceanMat);
   ocean.rotation.x = -Math.PI / 2;
-  ocean.position.set(0, -0.08, 34);
+  ocean.position.set(0, -0.08, 40);
   d.group.add(ocean);
   disposables.push(ocean.geometry);
 
@@ -365,14 +376,14 @@ function beach(): MapRuntime {
     group: d.group,
     colliders: d.colliders,
     windows: beachWindows,
-    bounds: { minX: -25.2, maxX: 25.2, minZ: -22.2, maxZ: 18 },
+    bounds: { minX: -36, maxX: 36, minZ: -32.2, maxZ: 25.2 },
     spawns: [
-      { x: 18, z: 12 },
-      { x: -18, z: 12 },
-      { x: 18, z: -12 },
-      { x: -18, z: -4 },
-      { x: 0, z: 13 },
-      { x: 12, z: -14 },
+      { x: 24, z: 14 },
+      { x: -24, z: 14 },
+      { x: 26, z: -16 },
+      { x: -26, z: -10 },
+      { x: 0, z: 18 },
+      { x: 8, z: -20 },
     ],
     bossSpawn: { x: 2, z: 4 },
     shop: { x: 8.2, z: -8.2 },
@@ -382,19 +393,23 @@ function beach(): MapRuntime {
       oceanMat.uniforms.uTime.value = t;
     },
     background: 0x8ecfff,
-    fog: new THREE.Fog(0xc5e7ff, 32, 78),
+    fog: new THREE.Fog(0xc5e7ff, 42, 110),
   };
 }
 
 function swamp(): MapRuntime {
   const d: Draft = { parts: [], colliders: [], group: new THREE.Group() };
-  addBox(d, 0x3a4634, 0, -0.3, 0, 52, 0.5, 52);
+  addBox(d, 0x3a4634, 0, -0.3, 0, 68, 0.5, 68);
   const pier = 0x7d6248;
   const plank = (x: number, z: number, w: number, depth: number) => addBox(d, pier, x, 0.16, z, w, 0.22, depth);
-  plank(0, 0, 4.2, 36);
-  plank(0, 0, 36, 4.2);
+  plank(0, 0, 4.2, 52);
+  plank(0, 0, 52, 4.2);
   plank(11, 10.5, 6.5, 5.5);
   plank(-11.2, -10, 6.2, 5.2);
+  plank(-20, 8, 4.2, 18);
+  plank(20, -8, 4.2, 16);
+  plank(-20, 16, 14, 4.2);
+  plank(20, -16, 12, 4.2);
   for (let i = -8; i <= 8; i += 4) {
     if (Math.abs(i) < 2) continue;
     addBox(d, 0x5c4a38, i, 0.45, 2.15, 0.12, 0.55, 0.12);
@@ -413,26 +428,30 @@ function swamp(): MapRuntime {
   mangrove(d, -15, 14, 0.95);
 
   const swampGap = 2.7;
-  wallRunX(d, 0x2c3828, -18.4, -18, 18, 1, 1.8, [-8, 9], swampGap);
-  wallRunX(d, 0x2c3828, 18.4, -18, 18, 1, 1.8, [-7, 8], swampGap);
-  wallRunZ(d, 0x2c3828, -18.4, -18.4, 18.4, 1, 1.8, [0], swampGap);
-  wallRunZ(d, 0x2c3828, 18.4, -18.4, 18.4, 1, 1.8, [2], swampGap);
-  solid(d, 0x243028, 0, -21.2, 42, 0.7, 1.8);
-  solid(d, 0x243028, 0, 21.2, 42, 0.7, 1.8);
-  solid(d, 0x243028, -21.2, 0, 0.7, 44, 1.8);
-  solid(d, 0x243028, 21.2, 0, 0.7, 44, 1.8);
+  wallRunX(d, 0x2c3828, -28, -26, 26, 1, 1.8, [-18, -4, 12], swampGap);
+  wallRunX(d, 0x2c3828, 28, -26, 26, 1, 1.8, [-14, 2, 16], swampGap);
+  wallRunZ(d, 0x2c3828, -28, -28, 28, 1, 1.8, [-12, 8], swampGap);
+  wallRunZ(d, 0x2c3828, 28, -28, 28, 1, 1.8, [-8, 14], swampGap);
+  solid(d, 0x243028, 0, -31.2, 60, 0.7, 1.8);
+  solid(d, 0x243028, 0, 31.2, 60, 0.7, 1.8);
+  solid(d, 0x243028, -31.2, 0, 0.7, 64, 1.8);
+  solid(d, 0x243028, 31.2, 0, 0.7, 64, 1.8);
   solid(d, 0x6a5340, -14, 4, 2.4, 0.6, 0.45);
   solid(d, 0x6d5842, 6, -6, 2.6, 0.55, 0.85);
   solid(d, 0x5c4a38, -6, 7, 0.55, 2.8, 0.85);
   solid(d, 0x4a4034, 7, -8, 2.2, 2.2, 1.3);
   solid(d, 0x3e4a34, -8, -8, 1.4, 2.4, 0.7);
   const swampWindows = [
-    makeWindow(-8, -18.4, -8, -19.9, -8, -16.6, "x", swampGap),
-    makeWindow(9, -18.4, 9, -19.9, 9, -16.6, "x", swampGap),
-    makeWindow(-7, 18.4, -7, 19.9, -7, 16.6, "x", swampGap),
-    makeWindow(8, 18.4, 8, 19.9, 8, 16.6, "x", swampGap),
-    makeWindow(-18.4, 0, -19.9, 0, -16.6, 0, "z", swampGap),
-    makeWindow(18.4, 2, 19.9, 2, 16.6, 2, "z", swampGap),
+    makeWindow(-18, -28, -18, -29.6, -18, -26, "x", swampGap),
+    makeWindow(-4, -28, -4, -29.6, -4, -26, "x", swampGap),
+    makeWindow(12, -28, 12, -29.6, 12, -26, "x", swampGap),
+    makeWindow(-14, 28, -14, 29.6, -14, 26, "x", swampGap),
+    makeWindow(2, 28, 2, 29.6, 2, 26, "x", swampGap),
+    makeWindow(16, 28, 16, 29.6, 16, 26, "x", swampGap),
+    makeWindow(-28, -12, -29.6, -12, -26, -12, "z", swampGap),
+    makeWindow(-28, 8, -29.6, 8, -26, 8, "z", swampGap),
+    makeWindow(28, -8, 29.6, -8, 26, -8, "z", swampGap),
+    makeWindow(28, 14, 29.6, 14, 26, 14, "z", swampGap),
   ];
 
   kiosk(d, 11, 10.5, Math.PI);
@@ -441,13 +460,13 @@ function swamp(): MapRuntime {
   d.group.add(board);
 
   const waterMat = waterMaterial(0x3f7a58, 0x173028);
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(48, 48), waterMat);
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(66, 66), waterMat);
   water.rotation.x = -Math.PI / 2;
   water.position.y = 0.02;
   d.group.add(water);
   disposables.push(water.geometry);
 
-  d.group.add(groundSheet(0x4a5840, 0x2f3b2c, 40, 40, 0.015));
+  d.group.add(groundSheet(0x4a5840, 0x2f3b2c, 60, 60, 0.015));
   finish(d);
   d.group.add(skyDome(0x6d8a74, 0x1c2820));
   const hemi = new THREE.HemisphereLight(0xd5e7cf, 0x3a4a34, 1.45);
@@ -456,28 +475,30 @@ function swamp(): MapRuntime {
   const lamp = new THREE.PointLight(0xffb703, 18, 9, 2);
   lamp.position.set(11, 2.2, 10.5);
   d.group.add(hemi, sun, lamp);
-  const onPier = (x: number, z: number) => Math.abs(x) < 2.15 && Math.abs(z) < 18.2;
-  const onCross = (x: number, z: number) => Math.abs(z) < 2.15 && Math.abs(x) < 18.2;
+  const onPier = (x: number, z: number) => Math.abs(x) < 2.15 && Math.abs(z) < 26.2;
+  const onCross = (x: number, z: number) => Math.abs(z) < 2.15 && Math.abs(x) < 26.2;
   const onA = (x: number, z: number) => x > 7.6 && x < 14.4 && z > 7.6 && z < 13.4;
   const onB = (x: number, z: number) => x > -14.4 && x < -8 && z > -12.7 && z < -7.3;
+  const onWest = (x: number, z: number) => x > -22.2 && x < -17.8 && z > -1.2 && z < 17.2;
+  const onEast = (x: number, z: number) => x > 17.8 && x < 22.2 && z > -16.2 && z < -0.2;
   return {
     id: "swamp",
     group: d.group,
     colliders: d.colliders,
     windows: swampWindows,
-    bounds: { minX: -22, maxX: 22, minZ: -22, maxZ: 22 },
+    bounds: { minX: -32, maxX: 32, minZ: -32, maxZ: 32 },
     spawns: [
-      { x: 16, z: 16 },
-      { x: -16, z: 16 },
-      { x: 16, z: -16 },
-      { x: -16, z: -16 },
-      { x: 18, z: 0 },
-      { x: -18, z: 2 },
+      { x: 22, z: 22 },
+      { x: -22, z: 22 },
+      { x: 22, z: -22 },
+      { x: -22, z: -22 },
+      { x: 24, z: 0 },
+      { x: -24, z: 4 },
     ],
     bossSpawn: { x: 0, z: 0 },
     shop: { x: 11, z: 10.5 },
     start: { x: 0, z: -6, yaw: Math.PI },
-    slowAt: (x, z) => !(onPier(x, z) || onCross(x, z) || onA(x, z) || onB(x, z)),
+    slowAt: (x, z) => !(onPier(x, z) || onCross(x, z) || onA(x, z) || onB(x, z) || onWest(x, z) || onEast(x, z)),
     update: (t) => {
       waterMat.uniforms.uTime.value = t;
     },
@@ -488,28 +509,32 @@ function swamp(): MapRuntime {
 
 function club(reducedMotion: boolean): MapRuntime {
   const d: Draft = { parts: [], colliders: [], group: new THREE.Group() };
-  addBox(d, 0x16141e, 0, -0.2, 0, 42, 0.4, 42);
+  addBox(d, 0x16141e, 0, -0.2, 0, 56, 0.4, 56);
   const clubGap = 2.6;
-  wallRunX(d, 0x1a1424, -15.2, -15, 15, 0.9, 4.2, [-8, 7], clubGap);
-  wallRunX(d, 0x1a1424, 15.2, -15, 15, 0.9, 4.2, [-6, 8], clubGap);
-  wallRunZ(d, 0x1a1424, -15.2, -15.2, 15.2, 0.9, 4.2, [-2, 9], clubGap);
-  wallRunZ(d, 0x1a1424, 15.2, -15.2, 15.2, 0.9, 4.2, [0, 10], clubGap);
-  solid(d, 0x100c16, 0, -17.6, 36, 0.6, 4.4);
-  solid(d, 0x100c16, 0, 17.6, 36, 0.6, 4.4);
-  solid(d, 0x100c16, -17.6, 0, 0.6, 36, 4.4);
-  solid(d, 0x100c16, 17.6, 0, 0.6, 36, 4.4);
-  addBox(d, 0x0e0c14, 0, 4.35, 0, 30, 0.2, 30);
+  wallRunX(d, 0x1a1424, -24, -22, 22, 0.9, 4.2, [-16, -4, 10], clubGap);
+  wallRunX(d, 0x1a1424, 24, -22, 22, 0.9, 4.2, [-12, 2, 14], clubGap);
+  wallRunZ(d, 0x1a1424, -24, -24, 24, 0.9, 4.2, [-10, 8], clubGap);
+  wallRunZ(d, 0x1a1424, 24, -24, 24, 0.9, 4.2, [-6, 12], clubGap);
+  solid(d, 0x100c16, 0, -26.6, 50, 0.6, 4.4);
+  solid(d, 0x100c16, 0, 26.6, 50, 0.6, 4.4);
+  solid(d, 0x100c16, -26.6, 0, 0.6, 54, 4.4);
+  solid(d, 0x100c16, 26.6, 0, 0.6, 54, 4.4);
+  addBox(d, 0x0e0c14, 0, 4.35, 0, 44, 0.2, 44);
   solid(d, 0x2a2030, -3, 0.5, 2.4, 0.7, 0.75);
   solid(d, 0x2a2030, 4, -2.5, 2.6, 0.75, 0.7);
   solid(d, 0x141018, 0, 6.2, 0.7, 2.2, 1.4);
   solid(d, 0x241820, -5, -6, 1.8, 0.7, 0.65);
   const clubWindows = [
-    makeWindow(-8, -15.2, -8, -16.6, -8, -13.6, "x", clubGap),
-    makeWindow(7, -15.2, 7, -16.6, 7, -13.6, "x", clubGap),
-    makeWindow(-6, 15.2, -6, 16.6, -6, 13.6, "x", clubGap),
-    makeWindow(8, 15.2, 8, 16.6, 8, 13.6, "x", clubGap),
-    makeWindow(-15.2, -2, -16.6, -2, -13.6, -2, "z", clubGap),
-    makeWindow(15.2, 0, 16.6, 0, 13.6, 0, "z", clubGap),
+    makeWindow(-16, -24, -16, -25.6, -16, -22.2, "x", clubGap),
+    makeWindow(-4, -24, -4, -25.6, -4, -22.2, "x", clubGap),
+    makeWindow(10, -24, 10, -25.6, 10, -22.2, "x", clubGap),
+    makeWindow(-12, 24, -12, 25.6, -12, 22.2, "x", clubGap),
+    makeWindow(2, 24, 2, 25.6, 2, 22.2, "x", clubGap),
+    makeWindow(14, 24, 14, 25.6, 14, 22.2, "x", clubGap),
+    makeWindow(-24, -10, -25.6, -10, -22.2, -10, "z", clubGap),
+    makeWindow(-24, 8, -25.6, 8, -22.2, 8, "z", clubGap),
+    makeWindow(24, -6, 25.6, -6, 22.2, -6, "z", clubGap),
+    makeWindow(24, 12, 25.6, 12, 22.2, 12, "z", clubGap),
   ];
 
   solid(d, 0x3a2a28, 0, -13.4, 12, 1.3, 1.15);
@@ -532,6 +557,11 @@ function club(reducedMotion: boolean): MapRuntime {
   column(d, 0x2a2834, -8, 4, 0.45, 4.2);
   column(d, 0x2a2834, 8, -5, 0.45, 4.2);
   column(d, 0x2a2834, -8, -5, 0.45, 4.2);
+  column(d, 0x2a2834, 16, 0, 0.4, 4.2);
+  column(d, 0x2a2834, -16, 0, 0.4, 4.2);
+  column(d, 0x2a2834, 0, 16, 0.4, 4.2);
+  solid(d, 0x241820, -16, -16, 2.4, 1.2, 0.8);
+  solid(d, 0x241820, 16, 16, 1.2, 2.6, 0.8);
 
   kiosk(d, 12.2, -11.2, -Math.PI / 2);
   const clubSign = sign("KLUB KELLER", "DJ PUMPKIN", "#ff3d8a", "#fff6e8", 4.2, 0.9);
@@ -598,14 +628,14 @@ function club(reducedMotion: boolean): MapRuntime {
     group: d.group,
     colliders: d.colliders,
     windows: clubWindows,
-    bounds: { minX: -18.2, maxX: 18.2, minZ: -18.2, maxZ: 18.2 },
+    bounds: { minX: -27.2, maxX: 27.2, minZ: -27.2, maxZ: 27.2 },
     spawns: [
-      { x: 13, z: 13 },
-      { x: -13, z: 13 },
-      { x: 13, z: -9 },
-      { x: -13, z: -9 },
-      { x: 0, z: 9 },
-      { x: 10, z: 0 },
+      { x: 18, z: 18 },
+      { x: -18, z: 18 },
+      { x: 18, z: -14 },
+      { x: -18, z: -14 },
+      { x: 0, z: 16 },
+      { x: 14, z: 0 },
     ],
     bossSpawn: { x: 0, z: 2 },
     shop: { x: 12.2, z: -11.2 },
@@ -621,7 +651,7 @@ function club(reducedMotion: boolean): MapRuntime {
       }
     },
     background: 0x120818,
-    fog: new THREE.Fog(0x1a1028, 18, 52),
+    fog: new THREE.Fog(0x1a1028, 22, 70),
   };
 }
 
@@ -647,6 +677,64 @@ export function disposeMap(map: MapRuntime): void {
     });
   });
   map.group.removeFromParent();
+}
+
+function sealBox(x: number, z: number, w: number, depth: number): Collider {
+  return { type: "aabb", minX: x - w / 2, maxX: x + w / 2, minY: 0, maxY: 2.8, minZ: z - depth / 2, maxZ: z + depth / 2 };
+}
+
+export function playerSeals(w: WindowDef): Collider[] {
+  const ix = w.inX - w.x;
+  const iz = w.inZ - w.z;
+  const len = Math.hypot(ix, iz) || 1;
+  const nx = ix / len;
+  const nz = iz / len;
+  const thick = 1.8;
+  const span = w.width + 0.15;
+  const outDist = Math.hypot(w.outX - w.x, w.outZ - w.z);
+  const pocket = outDist + 2.4;
+  const opening = w.axis === "x" ? sealBox(w.x, w.z, span, thick) : sealBox(w.x, w.z, thick, span);
+  const cx = w.x - nx * (thick / 2 + pocket / 2);
+  const cz = w.z - nz * (thick / 2 + pocket / 2);
+  const yard = w.axis === "x" ? sealBox(w.x, cz, span + 1.8, pocket) : sealBox(cx, w.z, pocket, span + 1.8);
+  return [opening, yard];
+}
+
+export function pushFromSeals(x: number, z: number, windows: WindowDef[]): { x: number; z: number } {
+  const seals = windows.flatMap(playerSeals);
+  const rad = 0.4;
+  if (!overlaps(x, z, rad, seals)) return { x, z };
+  let best = windows[0];
+  let bestD = Infinity;
+  for (const w of windows) {
+    if (!overlaps(x, z, rad, playerSeals(w))) continue;
+    const d = Math.hypot(w.x - x, w.z - z);
+    if (d < bestD) {
+      best = w;
+      bestD = d;
+    }
+  }
+  if (!best) return { x, z };
+  const ix = best.inX - best.x;
+  const iz = best.inZ - best.z;
+  const len = Math.hypot(ix, iz) || 1;
+  const nx = ix / len;
+  const nz = iz / len;
+  for (let step = 1; step <= 28; step++) {
+    const px = x + nx * 0.32 * step;
+    const pz = z + nz * 0.32 * step;
+    if (!overlaps(px, pz, rad, seals)) return { x: px, z: pz };
+  }
+  if (!overlaps(best.inX, best.inZ, rad, seals)) return { x: best.inX, z: best.inZ };
+  for (let ring = 1; ring <= 8; ring++) {
+    for (let a = 0; a < 8; a++) {
+      const ang = (a / 8) * Math.PI * 2;
+      const px = best.inX + Math.cos(ang) * ring * 0.5;
+      const pz = best.inZ + Math.sin(ang) * ring * 0.5;
+      if (!overlaps(px, pz, rad, seals)) return { x: px, z: pz };
+    }
+  }
+  return { x: best.inX, z: best.inZ };
 }
 
 export const MAP_BLURBS: Record<MapId, { title: string; place: string; text: string }> = {

@@ -1,5 +1,7 @@
 export type WeaponId = "sidearm" | "smg" | "shotgun" | "rifle";
 export type AbilityId = "dash" | "grenade" | "slow" | "shock";
+export type Difficulty = "easy" | "normal" | "hard" | "nightmare";
+export type CoopId = "revive" | "bleed" | "reviveHp" | "teamCoins" | "aura";
 export type Rarity = "common" | "rare" | "epic" | "legendary";
 export type EnemyKind = "fox" | "bear" | "thrower" | "cat" | "chud" | "nyx";
 export type MapId = "beach" | "swamp" | "club";
@@ -110,50 +112,80 @@ export interface ScaledEnemy extends EnemyBase {
   kind: EnemyKind;
 }
 
-export function scaleEnemy(kind: EnemyKind, wave: number): ScaledEnemy {
+export interface Tune {
+  hp: number;
+  dmg: number;
+  speed: number;
+  coins: number;
+}
+
+export function scaleEnemy(kind: EnemyKind, wave: number, tune: Tune = { hp: 1, dmg: 1, speed: 1, coins: 1 }): ScaledEnemy {
   const b = ENEMIES[kind];
   if (b.boss) {
     const tier = Math.max(1, Math.floor(wave / 5));
     return {
       kind,
       ...b,
-      hp: Math.round(b.hp * (1 + (tier - 1) * 0.75)),
-      speed: b.speed * (1 + (tier - 1) * 0.06),
-      damage: Math.round(b.damage * (1 + (tier - 1) * 0.22)),
-      coins: Math.round(b.coins * (1 + (tier - 1) * 0.35)),
+      hp: Math.max(1, Math.round(b.hp * (1 + (tier - 1) * 0.75) * tune.hp)),
+      speed: +(b.speed * (1 + (tier - 1) * 0.06) * tune.speed).toFixed(3),
+      damage: Math.max(1, Math.round(b.damage * (1 + (tier - 1) * 0.22) * tune.dmg)),
+      coins: Math.max(1, Math.round(b.coins * (1 + (tier - 1) * 0.35) * tune.coins)),
     };
   }
   const w = Math.max(0, wave - 1);
   return {
     kind,
     ...b,
-    hp: Math.round(b.hp * (1 + w * 0.2)),
-    speed: +(b.speed * (1 + Math.min(0.38, w * 0.028))).toFixed(3),
-    damage: Math.round(b.damage * (1 + w * 0.1)),
-    coins: Math.round(b.coins * (1 + w * 0.06)),
+    hp: Math.max(1, Math.round(b.hp * (1 + w * 0.2) * tune.hp)),
+    speed: +(b.speed * (1 + Math.min(0.38, w * 0.028)) * tune.speed).toFixed(3),
+    damage: Math.max(1, Math.round(b.damage * (1 + w * 0.1) * tune.dmg)),
+    coins: Math.max(1, Math.round(b.coins * (1 + w * 0.06) * tune.coins)),
   };
 }
 
-export function planWave(wave: number): EnemyKind[] {
+export function planWave(wave: number, countMul = 1): EnemyKind[] {
   const list: EnemyKind[] = [];
-  const push = (k: EnemyKind, n: number) => {
-    for (let i = 0; i < n; i++) list.push(k);
+  const n = (count: number) => Math.max(0, Math.round(count * countMul));
+  const push = (k: EnemyKind, count: number) => {
+    for (let i = 0; i < count; i++) list.push(k);
   };
   if (wave % 5 === 0) {
     const tier = wave / 5;
     const boss: EnemyKind = tier >= 3 && tier % 2 === 1 ? "nyx" : "chud";
     push(boss, 1);
-    push("fox", Math.min(8, 3 + tier));
-    if (wave >= 10) push("bear", Math.min(4, tier));
-    if (wave >= 15) push("thrower", 2);
-    if (wave >= 20) push("cat", 2);
+    push("fox", Math.max(1, n(Math.min(8, 3 + tier))));
+    if (wave >= 10) push("bear", n(Math.min(4, tier)));
+    if (wave >= 15) push("thrower", n(2));
+    if (wave >= 20) push("cat", n(2));
     return list;
   }
-  push("fox", Math.min(12, 4 + wave));
-  if (wave >= 2) push("bear", Math.min(5, Math.floor(wave / 2)));
-  if (wave >= 3) push("thrower", Math.min(5, Math.floor((wave - 1) / 2)));
-  if (wave >= 4) push("cat", Math.min(5, Math.floor((wave - 2) / 2)));
+  push("fox", Math.max(1, n(Math.min(12, 4 + wave))));
+  if (wave >= 2) push("bear", n(Math.min(5, Math.floor(wave / 2))));
+  if (wave >= 3) push("thrower", n(Math.min(5, Math.floor((wave - 1) / 2))));
+  if (wave >= 4) push("cat", n(Math.min(5, Math.floor((wave - 2) / 2))));
   return list;
+}
+
+export function readDifficulty(): Difficulty {
+  try {
+    const raw = localStorage.getItem("furry-front-diff");
+    if (raw === "easy" || raw === "normal" || raw === "hard" || raw === "nightmare") return raw;
+  } catch {
+    /* private mode */
+  }
+  return "normal";
+}
+
+export const DIFFICULTY: Record<Difficulty, { hp: number; dmg: number; speed: number; count: number; coins: number; label: string }> = {
+  easy: { hp: 0.72, dmg: 0.75, speed: 0.9, count: 0.8, coins: 1.2, label: "Easy" },
+  normal: { hp: 1, dmg: 1, speed: 1, count: 1, coins: 1, label: "Normal" },
+  hard: { hp: 1.4, dmg: 1.28, speed: 1.08, count: 1.28, coins: 1.15, label: "Hard" },
+  nightmare: { hp: 1.85, dmg: 1.55, speed: 1.16, count: 1.55, coins: 1.35, label: "Nightmare" },
+};
+
+export function threatScale(players: number): { hp: number; count: number; alive: number } {
+  const n = Math.max(1, Math.min(6, Math.round(players) || 1));
+  return { hp: 1 + (n - 1) * 0.14, count: 1 + (n - 1) * 0.1, alive: Math.min(10, 6 + n) };
 }
 
 export interface GunBonus {
@@ -176,6 +208,7 @@ export interface BuildState {
   allReload: number;
   guns: Record<WeaponId, GunBonus>;
   abilities: Record<AbilityId, number>;
+  coop: Record<CoopId, number>;
 }
 
 export function createBuild(): BuildState {
@@ -196,6 +229,7 @@ export function createBuild(): BuildState {
       rifle: gun(false),
     },
     abilities: { dash: 0, grenade: 0, slow: 0, shock: 0 },
+    coop: { revive: 0, bleed: 0, reviveHp: 0, teamCoins: 0, aura: 0 },
   };
 }
 
@@ -272,6 +306,35 @@ export function jumpVelocity(_build: BuildState): number {
   return 7.5;
 }
 
+export function coopActive(players: number): boolean {
+  return players >= 2;
+}
+
+export function reviveSeconds(build: BuildState, players: number, rank = build.coop.revive): number {
+  if (!coopActive(players) || rank <= 0) return 3;
+  return Math.max(1.45, 3 * Math.pow(0.84, rank - 1));
+}
+
+export function bleedSeconds(build: BuildState, players: number, bestRank = build.coop.bleed): number {
+  if (!coopActive(players) || bestRank <= 0) return 30;
+  return 30 + bestRank * 8;
+}
+
+export function reviveFraction(build: BuildState, players: number, rank = build.coop.reviveHp): number {
+  if (!coopActive(players) || rank <= 0) return 0.5;
+  return Math.min(0.9, 0.5 + rank * 0.12);
+}
+
+export function teamCoinMul(players: number, rank: number): number {
+  if (!coopActive(players) || rank <= 0) return 1;
+  return 1 + rank * 0.1;
+}
+
+export function auraDamageMul(players: number, rank: number, near: boolean): number {
+  if (!near || !coopActive(players) || rank <= 0) return 1;
+  return 1 + rank * 0.08;
+}
+
 export type RewardEffect =
   | { type: "hp"; amount: number }
   | { type: "speed"; amount: number }
@@ -282,7 +345,8 @@ export type RewardEffect =
   | { type: "mag"; gun: WeaponId | "all"; amount: number }
   | { type: "reload"; gun: WeaponId | "all"; amount: number }
   | { type: "unlock"; gun: WeaponId }
-  | { type: "ability"; ability: AbilityId };
+  | { type: "ability"; ability: AbilityId }
+  | { type: "coop"; id: CoopId };
 
 export interface RewardTemplate {
   id: string;
@@ -290,6 +354,7 @@ export interface RewardTemplate {
   rarity: Rarity;
   blurb: string;
   effect: RewardEffect;
+  coop?: boolean;
 }
 
 export const RARITY_COLOR: Record<Rarity, string> = {
@@ -337,7 +402,20 @@ export const REWARDS: RewardTemplate[] = [
   { id: "overclock", name: "Overclock", rarity: "legendary", blurb: "+18% all fire rate", effect: { type: "rpm", gun: "all", amount: 0.18 } },
   { id: "mythic", name: "Mythic Powder", rarity: "legendary", blurb: "+20% all damage", effect: { type: "dmg", gun: "all", amount: 0.2 } },
   { id: "second-heart", name: "Second Heart", rarity: "legendary", blurb: "+30 HP and +1.4 regen", effect: { type: "regen", amount: 1.4 } },
+  { id: "coop-medic", name: "Field Medic", rarity: "rare", blurb: "Co-op: faster revives", coop: true, effect: { type: "coop", id: "revive" } },
+  { id: "coop-bleed", name: "Tourniquet", rarity: "rare", blurb: "Co-op: longer bleed-out", coop: true, effect: { type: "coop", id: "bleed" } },
+  { id: "coop-breath", name: "Second Wind", rarity: "epic", blurb: "Co-op: revive with more HP", coop: true, effect: { type: "coop", id: "reviveHp" } },
+  { id: "coop-tips", name: "Tip Jar", rarity: "epic", blurb: "Co-op: team coin bonus", coop: true, effect: { type: "coop", id: "teamCoins" } },
+  { id: "coop-howl", name: "Pack Howl", rarity: "legendary", blurb: "Co-op: aura near teammates", coop: true, effect: { type: "coop", id: "aura" } },
 ];
+
+const COOP_PRETTY: Record<CoopId, string> = {
+  revive: "Field Medic",
+  bleed: "Tourniquet",
+  reviveHp: "Second Wind",
+  teamCoins: "Tip Jar",
+  aura: "Pack Howl",
+};
 
 const ABILITY_PRETTY: Record<AbilityId, string> = {
   dash: "Dash",
@@ -430,6 +508,13 @@ function applyRewardCore(build: BuildState, reward: RewardTemplate): ApplyResult
       if (lvl === 0) return { detail: `${label} unlocked`, hpGain: 0 };
       return { detail: `${label} ★${lvl + 1}: stronger, shorter cooldown`, hpGain: 0 };
     }
+    case "coop": {
+      const rank = build.coop[e.id] || 0;
+      build.coop[e.id] = rank + 1;
+      const label = COOP_PRETTY[e.id];
+      if (rank === 0) return { detail: `${label} unlocked`, hpGain: 0 };
+      return { detail: `${label} ★${rank + 1}`, hpGain: 0 };
+    }
   }
 }
 
@@ -481,17 +566,18 @@ export function rollRarity(odds: Record<Rarity, number>, rng: () => number): Rar
   return "legendary";
 }
 
-export function rollReward(caseId: string, rng: () => number = Math.random): RewardTemplate {
+export function rollReward(caseId: string, rng: () => number = Math.random, allowCoop = false): RewardTemplate {
   const crate = CASES.find((c) => c.id === caseId) ?? CASES[0];
   const rarity = rollRarity(crate.odds, rng);
-  const pool = REWARDS.filter((r) => r.rarity === rarity);
+  let pool = REWARDS.filter((r) => r.rarity === rarity && (allowCoop || !r.coop));
+  if (!pool.length) pool = REWARDS.filter((r) => r.rarity === rarity && !r.coop);
   const i = Math.min(pool.length - 1, Math.floor(rng() * pool.length));
   return pool[i];
 }
 
-export function rollStrip(caseId: string, win: RewardTemplate, winIndex = 36, length = 48, rng: () => number = Math.random): RewardTemplate[] {
+export function rollStrip(caseId: string, win: RewardTemplate, winIndex = 36, length = 48, rng: () => number = Math.random, allowCoop = false): RewardTemplate[] {
   const strip: RewardTemplate[] = [];
-  for (let i = 0; i < length; i++) strip.push(i === winIndex ? win : rollReward(caseId, rng));
+  for (let i = 0; i < length; i++) strip.push(i === winIndex ? win : rollReward(caseId, rng, allowCoop));
   return strip;
 }
 
@@ -519,6 +605,10 @@ export function describeBuild(build: BuildState): string[] {
   (Object.keys(build.abilities) as AbilityId[]).forEach((id) => {
     const lvl = build.abilities[id];
     if (lvl > 0) lines.push(`${ABILITY_PRETTY[id]} · level ${lvl}`);
+  });
+  (Object.keys(build.coop) as CoopId[]).forEach((id) => {
+    const lvl = build.coop[id];
+    if (lvl > 0) lines.push(`${COOP_PRETTY[id]} · co-op ★${lvl}`);
   });
   return lines;
 }

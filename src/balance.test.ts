@@ -10,6 +10,7 @@ import {
   grenadeRadius,
   jumpVelocity,
   planWave,
+  reviveSeconds,
   rewardById,
   rollRarity,
   rollReward,
@@ -92,6 +93,18 @@ assert.ok(!REWARDS.some((r) => r.effect.type === "jump" || r.id === "springs" ||
 const springy = createBuild();
 springy.jump = 3;
 assert.equal(jumpVelocity(springy), 7.5);
+for (let i = 0; i < 40; i++) {
+  const rolledSolo = rollReward("neon", () => i / 40, false);
+  assert.equal(rolledSolo.coop, undefined);
+}
+const coopRoll = rollReward("golden", () => 0.99, true);
+assert.equal(coopRoll.coop, true);
+const medic = createBuild();
+applyReward(medic, rewardById("coop-medic")!);
+applyReward(medic, rewardById("coop-medic")!);
+assert.equal(medic.coop.revive, 2);
+assert.equal(reviveSeconds(medic, 1), 3);
+assert.ok(reviveSeconds(medic, 2) < 3);
 
 const legendary = rollRarity(CASES[2].odds, () => 0.99);
 assert.equal(legendary, "legendary");

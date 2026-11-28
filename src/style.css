@@ -165,7 +165,38 @@ button { touch-action: manipulation; }
 .folk em { font-style: normal; font-size: 10px; color: #f3e2c8; }
 .folk.on { background: var(--tag); color: #1a1020; }
 .folk.on em { color: #1a1020; }
-.maps { display: flex; gap: 10px; min-width: 0; align-self: end; max-height: 168px; }
+.map-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; align-self: end; }
+.diffs { display: flex; gap: 6px; }
+.diffs button {
+  flex: 1;
+  min-height: 40px;
+  border-radius: 999px;
+  border: 2px solid var(--cream);
+  background: rgba(20, 12, 24, 0.45);
+  color: var(--cream);
+  font-weight: 800;
+  font-size: 12px;
+  box-shadow: none;
+}
+.diffs button.on { background: var(--amber); color: #1a1020; border-color: var(--amber); }
+.maps { display: flex; gap: 10px; min-width: 0; max-height: 168px; }
+#mates {
+  position: absolute;
+  top: calc(34px + env(safe-area-inset-top));
+  left: 10px;
+  right: 132px;
+  z-index: 6;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--cream);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  text-shadow: 0 1px 0 #000;
+}
+#mates[hidden] { display: none; }
 .map-card {
   flex: 1;
   text-align: left;

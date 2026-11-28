@@ -3,6 +3,7 @@ import {
   RARITY_COLOR,
   RARITY_LABEL,
   oddsLine,
+  readDifficulty,
   type AbilityId,
   type MapId,
   type Rarity,
@@ -37,6 +38,8 @@ export interface HudState {
   reviveLabel: string;
   revivePct: number;
   bleedText: string;
+  difficulty: string;
+  mates: string;
   slow: boolean;
 }
 
@@ -88,6 +91,15 @@ export class Hud {
     this.hooks = hooks;
     document.querySelectorAll<HTMLButtonElement>("[data-map]").forEach((btn) => {
       btn.addEventListener("click", () => this.hooks.onMap(btn.dataset.map as MapId));
+    });
+    const savedDiff = readDifficulty();
+    document.querySelectorAll<HTMLButtonElement>("[data-diff]").forEach((btn) => {
+      btn.classList.toggle("on", btn.dataset.diff === savedDiff);
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.diff || "normal";
+        localStorage.setItem("furry-front-diff", id);
+        document.querySelectorAll<HTMLButtonElement>("[data-diff]").forEach((other) => other.classList.toggle("on", other === btn));
+      });
     });
     document.getElementById("case-list")?.addEventListener("click", (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-case]");
@@ -215,7 +227,12 @@ export class Hud {
     const hp = document.getElementById("hp-fill");
     if (hp) hp.style.width = `${Math.max(0, Math.min(100, (s.hp / Math.max(1, s.maxHp)) * 100))}%`;
     this.text("hp-text", `${Math.ceil(s.hp)}`);
-    this.text("wave-label", `W${s.wave}`);
+    this.text("wave-label", s.difficulty ? `W${s.wave} ${s.difficulty}` : `W${s.wave}`);
+    const mates = document.getElementById("mates");
+    if (mates) {
+      mates.hidden = !s.mates;
+      mates.textContent = s.mates;
+    }
     this.text("left-label", `${s.left} left`);
     this.text("coin-label", `${s.coins}`);
     this.text("gun-label", s.reload > 0 ? "Reloading" : s.gunName);

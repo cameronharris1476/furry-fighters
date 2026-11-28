@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ENEMY_NAMES, scaleEnemy, type EnemyKind } from "./balance";
+import { ENEMY_NAMES, scaleEnemy, type EnemyKind, type Tune } from "./balance";
 import { moveCircle, type Collider } from "./physics";
 
 const geo = {
@@ -270,8 +270,8 @@ function buildMesh(kind: EnemyKind): { group: THREE.Group; parts: Enemy["parts"]
   return humanoid(looks[kind]);
 }
 
-export function createEnemy(kind: EnemyKind, wave: number, x: number, z: number): Enemy {
-  const stats = scaleEnemy(kind, wave);
+export function createEnemy(kind: EnemyKind, wave: number, x: number, z: number, tune?: Tune): Enemy {
+  const stats = scaleEnemy(kind, wave, tune);
   const built = buildMesh(kind);
   const { group, parts, bodyMat } = built;
   const shadow = new THREE.Mesh(geo.shadow, shadowMat);

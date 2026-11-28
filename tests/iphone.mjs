@@ -425,7 +425,7 @@ const resumed = await page.evaluate(() => {
 assert(resumed.wave === 2, `resumed wave ${resumed.wave}`);
 assert(resumed.coins === 33, `resumed coins ${resumed.coins}`);
 assert(resumed.boards === 1, `boards not restored ${resumed.boards}`);
-assert(resumed.saved === 37 && resumed.version === 1, JSON.stringify(resumed));
+assert(resumed.saved === 37 && resumed.version === 2, JSON.stringify(resumed));
 
 if (errors.length) {
   console.error(errors.join("\n"));

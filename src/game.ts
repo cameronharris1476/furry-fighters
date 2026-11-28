@@ -10,26 +10,36 @@ import {
   createBuild,
   describeBuild,
   grenadeDamage,
+  auraDamageMul,
+  bleedSeconds,
+  DIFFICULTY,
+  readDifficulty,
   grenadeRadius,
   jumpVelocity,
   moveSpeed,
   planWave,
+  reviveFraction,
+  reviveSeconds,
   rewardById,
   rollReward,
   rollStrip,
   shockDamage,
   shockRadius,
   slowDuration,
+  teamCoinMul,
+  threatScale,
   type AbilityId,
   type BuildState,
+  type Difficulty,
   type EnemyKind,
   type MapId,
+  type Tune,
   type WeaponId,
 } from "./balance";
 import { createEnemy, disposeEnemy, hurtboxes, syncEnemy, updateEnemy, type Enemy } from "./actors";
 import { AudioBus } from "./audio";
 import { Input, wantsTouchUi } from "./input";
-import { buildMap, disposeMap, type MapRuntime, type WindowDef } from "./maps";
+import { buildMap, disposeMap, pushFromSeals, playerSeals, type MapRuntime, type WindowDef } from "./maps";
 import { buildNav, findPath, type NavGrid } from "./nav";
 import { resolveQuality } from "./quality";
 import { Session, inviteBody, smsInvite, type AbilityPacket, type EnemySnap, type ShotPacket, type WorldSnap } from "./net";
@@ -41,7 +51,7 @@ import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { Hud, type HudState, type ShopModel } from "./ui";
 import { buildGun, type Viewmodel } from "./viewmodel";
 import { FOLK, buildFolk, disposeFolk, folkById, poseFolk, type FolkId, type FolkRig } from "./folk";
-import { clearSave, continueLabel, loadSave, storeSave, type RunSave } from "./save";
+import { clearSave, continueLabel, loadSave, SAVE_VERSION, storeSave, type RunSave } from "./save";
 
 const GRAVITY = 22;
 const PLAYER_R = 0.4;
@@ -217,6 +227,8 @@ export class Game {
   private netSendT = 0;
   private crew = new Map<string, FolkRig>();
   private folkId: FolkId = "dale";
+  private difficulty: Difficulty = readDifficulty();
+  private partySeen = 1;
   readonly session = new Session();
   private nav: NavGrid | null = null;
   private windows: LiveWindow[] = [];
@@ -322,7 +334,7 @@ export class Game {
     this.buildDiorama();
   }
 
-  startMap(id: MapId, opts?: { wave?: number; coins?: number; instant?: boolean }): void {
+  startMap(id: MapId, opts?: { wave?: number; coins?: number; instant?: boolean; difficulty?: Difficulty }): void {
     this.clearWorld();
     this.retryMap = id;
     this.mapId = id;
@@ -334,8 +346,10 @@ export class Game {
     this.rebuildNav();
     this.build = createBuild();
     this.player = this.makePlayer();
-    this.player.x = this.map.start.x;
-    this.player.z = this.map.start.z;
+    const slot = this.session.role === "client" ? this.session.slot : 0;
+    const off = PLAYER_SLOTS[Math.max(0, Math.min(PLAYER_SLOTS.length - 1, slot))] ?? PLAYER_SLOTS[0];
+    this.player.x = this.map.start.x + off[0];
+    this.player.z = this.map.start.z + off[1];
     this.player.yaw = this.map.start.yaw;
     this.player.pitch = -0.1;
     this.wave = Math.max(0, (opts?.wave ?? 1) - 1);
@@ -354,8 +368,10 @@ export class Game {
     this.phase = "countdown";
     this.countT = opts?.instant ? 0 : 1.6;
     this.hud.banner("GET READY");
+    if (opts?.difficulty) this.difficulty = opts.difficulty;
+    else if (this.session.role !== "client") this.difficulty = readDifficulty();
     if (opts?.instant) this.beginWave();
-    if (this.session.role === "host") this.session.sendStart(id);
+    if (this.session.role === "host") this.session.sendStart(id, this.difficulty);
     this.saveRun();
   }
 
@@ -464,7 +480,7 @@ export class Game {
     });
     p.kx *= Math.max(0, 1 - dt * 7);
     p.kz *= Math.max(0, 1 - dt * 7);
-    const cols = this.worldColliders();
+    const cols = this.playerColliders();
     const kb = moveCircle(p.x, p.z, PLAYER_R, p.kx * dt, p.kz * dt, cols);
     p.x = kb.x;
     p.z = kb.z;
@@ -649,6 +665,7 @@ export class Game {
     if (!hit) return false;
     let dmg = damage * (head ? 1.75 : 1);
     if (falloff > 0) dmg *= 1 - Math.min(1, best / falloff) * 0.75;
+    dmg *= this.shooterAura(this.creditId, ox, oz);
     this.damageEnemy(hit, dmg, this.creditId);
     this.hud.hit();
     this.audio.hit();
@@ -697,9 +714,10 @@ export class Game {
     e.state = "dead";
     e.deadTimer = 0;
     if (!credit) this.kills += 1;
+    const payout = Math.max(1, Math.round(e.coins * this.coinMul()));
     const remote = credit ? this.session.remotes.get(credit) : undefined;
-    if (remote) remote.coins += e.coins;
-    else this.dropCoin(e.x, e.z, e.coins);
+    if (remote) remote.coins += payout;
+    else this.dropCoin(e.x, e.z, payout);
     this.burst(e.x, e.height * 0.6, e.z, e.boss ? 0xffb703 : 0xfff6e8, e.boss ? 16 : 8);
     this.audio.poof();
     this.checkClear();
@@ -727,7 +745,8 @@ export class Game {
     this.wave += 1;
     this.between = false;
     this.breakLeft = 0;
-    this.queue = planWave(this.wave);
+    const scale = threatScale(this.partyCount());
+    this.queue = planWave(this.wave, DIFFICULTY[this.difficulty].count * scale.count);
     this.phase = "playing";
     this.spawnT = 0.15;
     this.audio.wave();
@@ -739,12 +758,13 @@ export class Game {
     if (!this.map) return;
     this.spawnT -= dt;
     const alive = this.enemies.filter((e) => e.alive).length;
-    if (this.spawnT > 0 || !this.queue.length || alive >= 8) return;
+    const cap = threatScale(this.partyCount()).alive;
+    if (this.spawnT > 0 || !this.queue.length || alive >= cap) return;
     const kind = this.queue.shift()!;
     const boss = kind === "chud" || kind === "nyx";
     if (boss || !this.windows.length) {
       const spot = boss ? this.map.bossSpawn : this.pickSpawn();
-      const e = createEnemy(kind, this.wave, spot.x, spot.z);
+      const e = createEnemy(kind, this.wave, spot.x, spot.z, this.enemyTune());
       e.gateId = -1;
       this.addEnemy(e);
     } else {
@@ -752,7 +772,7 @@ export class Game {
       const n = this.enemies.filter((en) => en.alive && en.gateId === gate.id).length;
       const ox = gate.outX + (gate.axis === "x" ? (n - 1) * 0.62 : 0);
       const oz = gate.outZ + (gate.axis === "z" ? (n - 1) * 0.62 : 0);
-      const e = createEnemy(kind, this.wave, ox, oz);
+      const e = createEnemy(kind, this.wave, ox, oz, this.enemyTune());
       e.outX = ox;
       e.outZ = oz;
       e.inX = gate.inX;
@@ -1103,7 +1123,7 @@ export class Game {
   }
 
   private grantWaveBonus(): void {
-    const amount = 100 + 25 * Math.max(1, this.wave);
+    const amount = Math.round((100 + 25 * Math.max(1, this.wave)) * this.coinMul());
     this.waveBonus = { wave: this.wave, amount };
     this.coinsN += amount;
     this.hud.toast(`+${amount} Wave Bonus`);
@@ -1201,12 +1221,13 @@ export class Game {
     }
     this.coinsN -= crate.price;
     const forced = this.forced ? rewardById(this.forced) : undefined;
-    const reward = forced ?? rollReward(crate.id);
+    const coop = this.partyCount() >= 2;
+    const reward = forced ?? rollReward(crate.id, Math.random, coop);
     this.pending = reward;
     this.applied = false;
     this.overlay = "case";
     this.input.fireHeld = false;
-    const strip = rollStrip(crate.id, reward, WIN_INDEX, 48);
+    const strip = rollStrip(crate.id, reward, WIN_INDEX, 48, Math.random, coop);
     this.audio.unlock();
     this.hud.playCase({
       title: crate.name,
@@ -1291,6 +1312,8 @@ export class Game {
       reviveLabel: this.revivePrompt().label,
       revivePct: this.revivePrompt().pct,
       bleedText: this.bleedText(),
+      difficulty: DIFFICULTY[this.difficulty].label,
+      mates: this.mateLine(),
       intermission: null,
       slow: this.player.slowT > 0,
     };
@@ -1564,7 +1587,8 @@ export class Game {
     if (this.phase === "menu" && !hosting) return;
     if (!this.mapId && !hosting) return;
     const save: RunSave = {
-      v: 1,
+      v: SAVE_VERSION,
+      difficulty: this.difficulty,
       map: this.mapId,
       wave: Math.max(1, this.wave),
       coins: this.coinsN,
@@ -1602,7 +1626,8 @@ export class Game {
     this.setFolk(save.folk);
     if (save.room && this.session.code !== save.room) await this.hostCoop(save.name || "Host", save.room);
     if (!save.map) return;
-    this.startMap(save.map, { wave: save.between ? save.wave : Math.max(1, save.wave), coins: save.coins, instant: !save.between });
+    this.difficulty = save.difficulty;
+    this.startMap(save.map, { wave: save.between ? save.wave : Math.max(1, save.wave), coins: save.coins, instant: !save.between, difficulty: save.difficulty });
     this.build = save.build;
     this.player.maxHp = save.build.maxHp;
     this.player.hp = Math.min(save.build.maxHp, Math.max(1, save.hp));
@@ -1760,6 +1785,18 @@ export class Game {
     return { label: `Revive ${Math.ceil(best.row.bleed)}s`, pct };
   }
 
+  private mateLine(): string {
+    if (this.partyCount() < 2) return "";
+    const bits: string[] = [`${this.session.name} ${Math.ceil(this.player.hp)}${this.hostDown ? " down" : ""}`];
+    const others = this.session.role === "client" ? this.lastPlayers.filter((p) => p.id !== this.session.localId) : [...this.session.remotes.values()];
+    for (const person of others) {
+      const down = "down" in person && person.down;
+      const hp = Math.ceil(person.hp);
+      bits.push(`${person.name} ${down ? "down" : hp}`);
+    }
+    return bits.join(" · ");
+  }
+
   private bleedText(): string {
     const rows = this.downRows();
     const mine = rows.find((row) => row.mine);
@@ -1810,7 +1847,7 @@ export class Game {
   }
 
   private noteDown(id: string): void {
-    if (!this.bleeds.has(id)) this.bleeds.set(id, 30);
+    if (!this.bleeds.has(id)) this.bleeds.set(id, bleedSeconds(this.build, this.partyCount(), this.bestRank(1)));
   }
 
   private myBleed(): number {
@@ -1895,6 +1932,57 @@ export class Game {
     return [...(this.map?.colliders ?? []), ...extra];
   }
 
+  private playerColliders(): Collider[] {
+    return [...(this.map?.colliders ?? []), ...this.windows.flatMap(playerSeals)];
+  }
+
+  private partyCount(): number {
+    if (this.session.role === "host") return 1 + this.session.remotes.size;
+    if (this.session.role === "client") return Math.max(2, this.partySeen);
+    return 1;
+  }
+
+  private coopTuple(): number[] {
+    const c = this.build.coop;
+    return [c.revive, c.bleed, c.reviveHp, c.teamCoins, c.aura];
+  }
+
+  private rankOf(id: string | null, index: number): number {
+    if (!id || id === "host") return this.coopTuple()[index] ?? 0;
+    return this.session.remotes.get(id)?.coopRank?.[index] ?? 0;
+  }
+
+  private bestRank(index: number): number {
+    let best = this.coopTuple()[index] ?? 0;
+    for (const remote of this.session.remotes.values()) best = Math.max(best, remote.coopRank?.[index] ?? 0);
+    return best;
+  }
+
+  private enemyTune(): Tune {
+    const diff = DIFFICULTY[this.difficulty];
+    const party = threatScale(this.partyCount());
+    return { hp: diff.hp * party.hp, dmg: diff.dmg, speed: diff.speed, coins: diff.coins };
+  }
+
+  private coinMul(): number {
+    return DIFFICULTY[this.difficulty].coins * teamCoinMul(this.partyCount(), this.bestRank(3));
+  }
+
+  private nearAlly(x: number, z: number, selfId: string): boolean {
+    const spots: { id: string; x: number; z: number }[] = [];
+    if (selfId !== "host" && !this.hostDown) spots.push({ id: "host", x: this.player.x, z: this.player.z });
+    for (const remote of this.session.remotes.values()) {
+      if (remote.down || remote.id === selfId) continue;
+      spots.push({ id: remote.id, x: remote.x, z: remote.z });
+    }
+    return spots.some((spot) => Math.hypot(spot.x - x, spot.z - z) < 7);
+  }
+
+  private shooterAura(credit: string | null, x: number, z: number): number {
+    const id = credit ?? "host";
+    return auraDamageMul(this.partyCount(), this.rankOf(id, 4), this.nearAlly(x, z, id));
+  }
+
   private rebuildNav(): void {
     if (!this.map) {
       this.nav = null;
@@ -1918,21 +2006,14 @@ export class Game {
   }
 
   private pushOutOfBarricades(): void {
-    for (const w of this.windows) {
-      if (w.boards <= 0) continue;
-      if (!overlaps(this.player.x, this.player.z, PLAYER_R * 0.92, [w.blocker])) continue;
-      const dx = w.inX - w.x;
-      const dz = w.inZ - w.z;
-      const len = Math.hypot(dx, dz) || 1;
-      for (let step = 1; step <= 10; step++) {
-        const nx = this.player.x + (dx / len) * 0.22 * step;
-        const nz = this.player.z + (dz / len) * 0.22 * step;
-        if (!overlaps(nx, nz, PLAYER_R * 0.92, [w.blocker])) {
-          this.player.x = nx;
-          this.player.z = nz;
-          break;
-        }
-      }
+    const next = pushFromSeals(this.player.x, this.player.z, this.windows);
+    this.player.x = next.x;
+    this.player.z = next.z;
+    if (this.session.role !== "host") return;
+    for (const remote of this.session.remotes.values()) {
+      const pushed = pushFromSeals(remote.x, remote.z, this.windows);
+      remote.x = pushed.x;
+      remote.z = pushed.z;
     }
   }
 
@@ -2011,8 +2092,9 @@ export class Game {
   }
 
   private bindSession(): void {
-    this.session.onStart = (map) => {
-      if (this.mapId !== map) this.startMap(map, { instant: true });
+    this.session.onStart = (map, difficulty) => {
+      if (difficulty === "easy" || difficulty === "normal" || difficulty === "hard" || difficulty === "nightmare") this.difficulty = difficulty;
+      if (this.mapId !== map) this.startMap(map, { instant: true, difficulty: this.difficulty });
     };
     this.session.onSnap = (snap) => this.applySnap(snap);
     this.session.onShot = (id, shot) => this.applyRemoteShot(id, shot);
@@ -2057,6 +2139,7 @@ export class Game {
           repair: this.repairArmed,
           revive: this.reviveHeld,
           folk: this.folkId,
+          coop: this.coopTuple(),
         });
       }
     }
@@ -2083,6 +2166,7 @@ export class Game {
         coins: 0,
         bleed: this.hostDown ? (this.bleeds.get("host") ?? 30) : 0,
         revPct: this.revPct.get("host") ?? 0,
+        coopRank: this.coopTuple(),
       },
       ...[...this.session.remotes.values()].map((remote) => ({
         ...remote,
@@ -2114,11 +2198,17 @@ export class Game {
       bonusWave: this.waveBonus.wave,
       bonus: this.waveBonus.amount,
       bangs: this.recentBangs.splice(0, this.recentBangs.length),
+      difficulty: this.difficulty,
+      party: this.partyCount(),
     };
   }
 
   private applySnap(snap: WorldSnap): void {
     if (this.session.role !== "client") return;
+    if (snap.difficulty === "easy" || snap.difficulty === "normal" || snap.difficulty === "hard" || snap.difficulty === "nightmare") {
+      this.difficulty = snap.difficulty;
+    }
+    if (snap.party) this.partySeen = snap.party;
     this.wave = snap.wave;
     this.between = snap.between;
     this.breakLeft = snap.breakLeft;
@@ -2326,7 +2416,8 @@ export class Game {
   }
 
   private tickLocalRevive(dt: number): void {
-    if (this.reviveHeld && this.revivePrompt().label) this.localRevive = Math.min(1, this.localRevive + dt / 3);
+    const seconds = reviveSeconds(this.build, this.partyCount());
+    if (this.reviveHeld && this.revivePrompt().label) this.localRevive = Math.min(1, this.localRevive + dt / seconds);
     else if (!this.reviveHeld) this.localRevive = Math.max(0, this.localRevive - dt * 1.4);
   }
 
@@ -2356,7 +2447,7 @@ export class Game {
       this.gameOver();
       return;
     }
-    const active = new Set<string>();
+    const active = new Map<string, string>();
     for (const holder of holders) {
       if (!holder.holding) continue;
       let best: { id: string; d: number } | null = null;
@@ -2365,35 +2456,38 @@ export class Game {
         const d = Math.hypot(holder.x - target.x, holder.z - target.z);
         if (d < 3.6 && (!best || d < best.d)) best = { id: target.id, d };
       }
-      if (best) active.add(best.id);
+      if (best && !active.has(best.id)) active.set(best.id, holder.id);
     }
     for (const target of downed) {
       if ((this.bleeds.get(target.id) ?? 0) <= 0) {
         this.revPct.delete(target.id);
         continue;
       }
-      if (!active.has(target.id)) {
+      const holder = active.get(target.id);
+      if (!holder) {
         const cur = this.revPct.get(target.id) ?? 0;
         this.revPct.set(target.id, Math.max(0, cur - dt * 0.35));
         continue;
       }
-      const pct = Math.min(1, (this.revPct.get(target.id) ?? 0) + dt / 3);
+      const seconds = reviveSeconds(this.build, this.partyCount(), this.rankOf(holder, 0));
+      const pct = Math.min(1, (this.revPct.get(target.id) ?? 0) + dt / seconds);
       this.revPct.set(target.id, pct);
-      if (pct >= 1) this.completeRevive(target.id);
+      if (pct >= 1) this.completeRevive(target.id, holder);
     }
   }
 
-  private completeRevive(id: string): void {
+  private completeRevive(id: string, holder: string): void {
     this.revPct.delete(id);
     this.bleeds.delete(id);
+    const frac = reviveFraction(this.build, this.partyCount(), this.rankOf(holder, 2));
     if (id === "host") {
       this.hostDown = false;
-      this.player.hp = Math.max(50, this.player.maxHp * 0.5);
+      this.player.hp = Math.max(50, this.player.maxHp * frac);
     } else {
       const remote = this.session.remotes.get(id);
       if (!remote) return;
       remote.down = false;
-      remote.hp = Math.max(50, remote.maxHp * 0.5);
+      remote.hp = Math.max(50, remote.maxHp * frac);
       remote.bleed = 0;
       remote.revPct = 0;
     }
@@ -2467,6 +2561,7 @@ export class Game {
         repair: this.repairArmed,
         revive: this.reviveHeld,
         folk: this.folkId,
+        coop: this.coopTuple(),
       });
     }
   }
@@ -2817,6 +2912,15 @@ export class Game {
     };
   }
 }
+
+const PLAYER_SLOTS: [number, number][] = [
+  [0, 0],
+  [1.6, 0.5],
+  [-1.6, 0.5],
+  [0.9, -1.3],
+  [-0.9, -1.3],
+  [2.3, -0.3],
+];
 
 function shareOrigin(): string {
   const url = new URL(location.href);
