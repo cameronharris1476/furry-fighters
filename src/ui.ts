@@ -78,6 +78,34 @@ const ABILITY_LABEL: Record<AbilityId, string> = {
   shock: "WAVE",
 };
 
+function tapButton(id: string, action: () => void): void {
+  const el = document.getElementById(id);
+  if (!el) return;
+  let startX = 0;
+  let startY = 0;
+  let armed = false;
+  el.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    e.preventDefault();
+    e.stopPropagation();
+    armed = true;
+    startX = e.clientX;
+    startY = e.clientY;
+  });
+  const finish = (e: PointerEvent) => {
+    if (!armed) return;
+    armed = false;
+    if (Math.hypot(e.clientX - startX, e.clientY - startY) > 18) return;
+    e.preventDefault();
+    e.stopPropagation();
+    action();
+  };
+  el.addEventListener("pointerup", finish);
+  el.addEventListener("pointercancel", () => {
+    armed = false;
+  });
+}
+
 function esc(s: string): string {
   return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
 }
@@ -139,13 +167,12 @@ export class Hud {
     const sfx = document.getElementById("sfx-vol") as HTMLInputElement | null;
     sfx?.addEventListener("input", () => this.hooks.onSfx(Number(sfx.value)));
     const openSettings = () => document.getElementById("settings")?.classList.add("on");
-    document.getElementById("btn-settings")?.addEventListener("click", openSettings);
-    document.getElementById("btn-settings-shop")?.addEventListener("click", openSettings);
-    document.getElementById("btn-settings-hud")?.addEventListener("click", openSettings);
-    document.getElementById("btn-settings-close")?.addEventListener("click", () => {
-      document.getElementById("settings")?.classList.remove("on");
-    });
-    document.getElementById("btn-score")?.addEventListener("click", () => {
+    const closeSettings = () => document.getElementById("settings")?.classList.remove("on");
+    tapButton("btn-settings", openSettings);
+    tapButton("btn-settings-shop", openSettings);
+    tapButton("btn-settings-hud", openSettings);
+    tapButton("btn-settings-close", closeSettings);
+    tapButton("btn-score", () => {
       const panel = document.getElementById("scoreboard");
       if (!panel) return;
       panel.hidden = !panel.hidden;

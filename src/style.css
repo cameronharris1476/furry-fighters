@@ -366,6 +366,7 @@ button { touch-action: manipulation; }
 #score-table tr.you td { color: var(--amber); }
 #btn-score {
   pointer-events: auto;
+  touch-action: manipulation;
   border: 0;
   background: rgba(20, 12, 24, 0.55);
   color: var(--cream);
@@ -373,6 +374,8 @@ button { touch-action: manipulation; }
   font-weight: 800;
   font-size: 11px;
   padding: 4px 6px;
+  min-width: 44px;
+  min-height: 44px;
 }
 #next-round {
   display: none;
@@ -772,14 +775,15 @@ body.touch-ui #cluster { display: flex; flex-direction: row-reverse; align-items
 }
 #btn-settings-hud {
   pointer-events: auto;
-  width: 28px;
-  height: 28px;
+  touch-action: manipulation;
+  width: 44px;
+  height: 44px;
   border: 0;
   border-radius: 8px;
   background: rgba(20, 12, 24, 0.55);
   color: var(--cream);
-  font-size: 16px;
-  line-height: 28px;
+  font-size: 18px;
+  line-height: 44px;
   padding: 0;
 }
 #ammo-label.low { color: #ff8aa8; }

@@ -246,7 +246,7 @@ export class Input {
       "touchmove",
       (e) => {
         const t = e.target as HTMLElement;
-        if (t.closest("input, textarea, #shop, #case-modal, #menu, #over, #chat")) return;
+        if (t.closest("button, a, input, textarea, select, label, #settings, #shop, #case-modal, #menu, #over, #chat, #scoreboard")) return;
         e.preventDefault();
       },
       { passive: false },
