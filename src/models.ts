@@ -189,8 +189,12 @@ export function dressMap(id: string, group: THREE.Group): void {
   } else {
     add("crate", 4, -3, 0.7, 0.5);
     add("crate", -5, 2, 0.55, 1.4);
-    const bar = surfaceMaterial("wood", 3, 1, 0x6a3a28);
+    const bar = surfaceMaterial("wood", 3, 1, 0x2a2034);
     if (bar) {
+      bar.roughness = 1;
+      bar.roughnessMap = null;
+      bar.envMapIntensity = 0;
+      bar.color.setHex(0x6a4888);
       const booth = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.1, 1.1), bar);
       booth.position.set(0, 0.55, -6);
       group.add(booth);
@@ -198,16 +202,33 @@ export function dressMap(id: string, group: THREE.Group): void {
       counter.position.set(-6, 0.52, 2);
       group.add(counter);
     }
-    const floor = surfaceMaterial("wood", 6, 6, 0x161018);
-    if (floor) {
-      floor.roughness = 1;
-      floor.roughnessMap = null;
-      floor.envMapIntensity = 0;
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(36, 28), floor);
-      mesh.rotation.x = -Math.PI / 2;
-      mesh.position.y = 0.06;
-      group.add(mesh);
+    const canvas = document.createElement("canvas");
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.fillStyle = "#3a2868";
+      ctx.fillRect(0, 0, 128, 128);
+      ctx.strokeStyle = "#6a48a0";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(2, 2, 124, 124);
     }
+    const tiles = new THREE.CanvasTexture(canvas);
+    tiles.wrapS = tiles.wrapT = THREE.RepeatWrapping;
+    tiles.repeat.set(10, 8);
+    tiles.colorSpace = THREE.SRGBColorSpace;
+    const tileMat = new THREE.MeshStandardMaterial({
+      map: tiles,
+      color: 0xffffff,
+      roughness: 1,
+      metalness: 0,
+      envMapIntensity: 0,
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(40, 32), tileMat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.y = 0.05;
+    mesh.receiveShadow = true;
+    group.add(mesh);
   }
 }
 
@@ -296,9 +317,10 @@ function wear(kind: EnemyKind, object: THREE.Object3D): void {
     bit(0x3a6b3a, 0, -0.4, 0.2, 1.2, 0.22, 1.1);
   } else if (kind === "cat") bit(0xff8fab, 0, -0.25, 0.35, 0.9, 0.18, 0.9);
   else if (kind === "chud") {
-    bit(0x3a2a22, 0, 0.85, 0.05, 1.35, 0.45, 1.35);
-    bit(0x3a2a22, 0, 0.62, 0.35, 1.7, 0.08, 1.15);
-    bit(0x6a4030, 0, -0.15, 0.45, 0.9, 0.55, 0.35);
+    bit(0xc23b4a, 0, 0.95, -0.15, 1.5, 0.38, 1.45);
+    bit(0xc23b4a, 0, 0.78, -0.55, 1.15, 0.16, 0.7);
+    bit(0xe7b48a, -0.7, 0.35, 0, 0.45, 0.7, 0.28);
+    bit(0xe7b48a, 0.7, 0.35, 0, 0.45, 0.7, 0.28);
   } else bit(0x241830, 0, -0.2, 0.2, 1.25, 0.2, 1.15);
 }
 
@@ -313,8 +335,23 @@ export function takeEnemyModel(kind: EnemyKind, height: number): SkinnedEnemy | 
       new THREE.SphereGeometry(1, 14, 10),
       new THREE.MeshStandardMaterial({ color: 0xf0c49a, roughness: 0.72, metalness: 0 }),
     );
-    belly.scale.set(0.95 / s, 0.72 / s, 0.82 / s);
-    belly.position.set(0, 1.15 / s, 0.28 / s);
+    belly.scale.set(1.35 / s, 1.15 / s, 1.25 / s);
+    belly.position.set(0, 0.95 / s, 0.42 / s);
+    const tank = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshStandardMaterial({ color: 0xf4efe6, roughness: 0.7 }),
+    );
+    tank.scale.set(1.15 / s, 0.7 / s, 0.55 / s);
+    tank.position.set(0, 1.25 / s, 0.15 / s);
+    object.add(tank);
+    const tail = new THREE.Mesh(
+      new THREE.ConeGeometry(1, 1, 6),
+      new THREE.MeshStandardMaterial({ color: 0xe7b48a, roughness: 0.75 }),
+    );
+    tail.scale.set(0.22 / s, 0.55 / s, 0.22 / s);
+    tail.position.set(0, 0.7 / s, -0.7 / s);
+    tail.rotation.x = Math.PI / 2.4;
+    object.add(tail);
     belly.castShadow = true;
     object.add(belly);
   }
@@ -356,23 +393,33 @@ export function takeFolkModel(_id: FolkId, colors: { shirt: number; pants: numbe
       if (!std.color) continue;
       const name = (std.name || "").toLowerCase();
       const tint =
-        name.includes("blue") || name.includes("red") || name === "beige"
-          ? colors.shirt
-          : name.includes("brown2")
-            ? colors.hat
-            : name.includes("brown")
-              ? colors.pants
-              : name.includes("skin")
-                ? colors.skin
+        name === "main2" || name.includes("brown")
+          ? colors.pants
+          : name.includes("light") || name.includes("skin")
+            ? colors.skin
+            : name === "main" || name.includes("blue") || name.includes("red") || name === "beige"
+              ? colors.shirt
+              : name.includes("eye")
+                ? 0x1a120c
                 : 0;
       const next = std.clone();
       next.metalness = 0;
-      next.roughness = 0.7;
-      next.envMapIntensity = 0.2;
+      next.roughness = 0.62;
+      next.envMapIntensity = 0.25;
       if (tint) next.color = new THREE.Color(tint);
       mesh.material = next;
     }
   });
+  const mixer = new THREE.AnimationMixer(object);
+  const actions: Record<string, THREE.AnimationAction> = {};
+  for (const clip of gltf.animations) {
+    const short = clip.name.split("|").pop() || "";
+    if (["Idle", "Walk", "Run", "Death"].includes(short)) actions[short] = mixer.clipAction(clip);
+  }
+  if (Object.keys(actions).length) {
+    object.userData.mixer = mixer;
+    object.userData.actions = actions;
+  }
   object.userData.folk = _id;
   return object;
 }

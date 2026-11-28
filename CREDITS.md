@@ -15,7 +15,8 @@ CC0 models and textures, downloaded into `public/assets` and loaded at runtime (
 
 - Quaternius, CC0, via the 2022 copies in https://github.com/trebeljahr/quaternius-showcase (do not mix with newer Quaternius packs that use the Quaternius Asset License):
   - Ultimate Animated Animals: Fox, Bull (used as the bear and the Chud boss), Wolf (thrower and Nyx), Husky (cat stand-in; that pack has no cat or raccoon).
-  - Modular Men: Farmer, recolored per teammate (flannel, jeans, hat colors) and posed on the skeleton.
+  - Modular Men: Farmer, recolored per teammate (flannel, overalls, camo) and posed on the skeleton. The platformer pack's animated character is a mascot, not a person, and the only walking human in that CC0 set is the knight, so teammates stay the farmer.
+  - Kenney Animal Pack Remastered was checked and is 2D sprites, so it is not in the game. Poly Pizza's search API refused unauthenticated downloads. The 2022 CC0 animal pack still has no cat, raccoon, bear, or pig, so those enemies stay the husky, wolf, and bull. The Chud is that bull with a separate round belly, a backwards cap, and a waddle.
   - Survival Kit: Pistol, Revolver, Shotgun viewmodels.
   - Nature / Simple Nature / Platformer: palm, dead birch, rock, bush, crate.
 - ambientCG, CC0: Wood049 planks, resized to 512 JPG.

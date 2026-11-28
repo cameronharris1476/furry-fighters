@@ -77,7 +77,7 @@ function timber(d: Draft, x: number, z: number, w: number, depth: number, h: num
 }
 
 function deck(d: Draft, x: number, z: number, w: number, depth: number): void {
-  const mat = surfaceMaterial("wood", Math.max(1, w * 0.35), Math.max(1, depth * 0.35), 0x8d6844) ?? new THREE.MeshStandardMaterial({ color: 0x8d6a42, roughness: 1 });
+  const mat = surfaceMaterial("wood", Math.max(1, w * 0.35), Math.max(1, depth * 0.35), 0xc4a06a) ?? new THREE.MeshStandardMaterial({ color: 0x8d6a42, roughness: 1 });
   mat.roughness = 1;
   mat.roughnessMap = null;
   mat.envMapIntensity = 0.05;
@@ -573,15 +573,15 @@ function club(reducedMotion: boolean): MapRuntime {
   const d: Draft = { parts: [], colliders: [], group: new THREE.Group() };
   addBox(d, 0x16141e, 0, -0.2, 0, 56, 0.4, 56);
   const clubGap = 3.2;
-  wallRunX(d, 0x1a1424, -24, -22, 22, 0.9, 4.2, [-16, 10], clubGap);
-  wallRunX(d, 0x1a1424, 24, -22, 22, 0.9, 4.2, [-12, 14], clubGap);
-  wallRunZ(d, 0x1a1424, -24, -24, 24, 0.9, 4.2, [-10, 8], clubGap);
-  wallRunZ(d, 0x1a1424, 24, -24, 24, 0.9, 4.2, [-6, 12], clubGap);
-  solid(d, 0x100c16, 0, -26.6, 50, 0.6, 4.4);
-  solid(d, 0x100c16, 0, 26.6, 50, 0.6, 4.4);
-  solid(d, 0x100c16, -26.6, 0, 0.6, 54, 4.4);
-  solid(d, 0x100c16, 26.6, 0, 0.6, 54, 4.4);
-  addBox(d, 0x0e0c14, 0, 4.35, 0, 44, 0.2, 44);
+  wallRunX(d, 0x5a3878, -24, -22, 22, 0.9, 4.2, [-16, 10], clubGap);
+  wallRunX(d, 0x5a3878, 24, -22, 22, 0.9, 4.2, [-12, 14], clubGap);
+  wallRunZ(d, 0x5a3878, -24, -24, 24, 0.9, 4.2, [-10, 8], clubGap);
+  wallRunZ(d, 0x5a3878, 24, -24, 24, 0.9, 4.2, [-6, 12], clubGap);
+  solid(d, 0x3a2458, 0, -26.6, 50, 0.6, 4.4);
+  solid(d, 0x3a2458, 0, 26.6, 50, 0.6, 4.4);
+  solid(d, 0x3a2458, -26.6, 0, 0.6, 54, 4.4);
+  solid(d, 0x3a2458, 26.6, 0, 0.6, 54, 4.4);
+  addBox(d, 0x241830, 0, 4.35, 0, 44, 0.2, 44);
   solid(d, 0x2a2030, -3, 0.5, 2.4, 0.7, 0.75);
   solid(d, 0x2a2030, 4, -2.5, 2.6, 0.75, 0.7);
   solid(d, 0x141018, 0, 6.2, 0.7, 2.2, 1.4);
@@ -672,24 +672,38 @@ function club(reducedMotion: boolean): MapRuntime {
 
   finish(d);
   d.group.add(skyDome(0x2a1848, 0x07060e));
-  const hemi = new THREE.HemisphereLight(0xb48ad0, 0x241428, 0.85);
-  const dim = new THREE.DirectionalLight(0xc8c4ff, 0.35);
+  const hemi = new THREE.HemisphereLight(0xd2a0e8, 0x3a2048, 1.35);
+  const dim = new THREE.DirectionalLight(0xc8c4ff, 0.55);
   dim.position.set(4, 10, -6);
-  const pink = new THREE.PointLight(0xff2bd6, 1.2, 14, 2);
-  pink.position.set(-6, 2.4, -4);
-  const cyan = new THREE.PointLight(0x33e7ff, 1, 14, 2);
-  cyan.position.set(6, 2.2, 4);
-  const amber = new THREE.PointLight(0xffb703, 0.6, 10, 2);
-  amber.position.set(12.2, 2, -11.2);
-  const strobe = new THREE.PointLight(0xffffff, 0, 16, 2);
-  strobe.position.set(0, 3.6, 0);
-  const sweepA = new THREE.SpotLight(0xff4fa3, 4, 18, 0.6, 0.6, 1);
+  const pink = new THREE.PointLight(0xff2bd6, 8, 18, 2);
+  pink.position.set(-6, 2.6, -4);
+  const cyan = new THREE.PointLight(0x33e7ff, 7, 18, 2);
+  cyan.position.set(6, 2.4, 4);
+  const amber = new THREE.PointLight(0xffb703, 5, 12, 2);
+  amber.position.set(12.2, 2.2, -11.2);
+  const lime = new THREE.PointLight(0xb6ff4a, 4, 12, 2);
+  lime.position.set(0, 3.2, 8);
+  const strobe = new THREE.PointLight(0xfff1c2, 0, 14, 2);
+  strobe.position.set(0, 4.2, 0);
+  const sweepA = new THREE.SpotLight(0xff4fa3, 6, 22, 0.7, 0.5, 1);
   sweepA.position.set(-4, 4.4, -2);
   sweepA.target.position.set(0, 0, 0);
-  const sweepB = new THREE.SpotLight(0x3de7ff, 3, 18, 0.6, 0.6, 1);
+  const sweepB = new THREE.SpotLight(0x3de7ff, 5, 22, 0.7, 0.5, 1);
   sweepB.position.set(4, 4.4, 2);
   sweepB.target.position.set(0, 0, 2);
-  d.group.add(hemi, dim, pink, cyan, amber, strobe, sweepA, sweepA.target, sweepB, sweepB.target);
+  d.group.add(hemi, dim, pink, cyan, amber, lime, strobe, sweepA, sweepA.target, sweepB, sweepB.target);
+  neon(d.group, 0xff4fa3, -4, 3.9, 6, 6, 0.08, 0.08);
+  neon(d.group, 0x39e7ff, 4, 3.9, -2, 5, 0.08, 0.08);
+  neon(d.group, 0xff4fa3, -6, 1.35, 2, 3.6, 0.08, 0.12);
+  for (const x of [-1.2, 1.2]) {
+    const stack = new THREE.Mesh(
+      new THREE.BoxGeometry(0.7, 1.6, 0.55),
+      new THREE.MeshStandardMaterial({ color: 0x141018, roughness: 0.6 }),
+    );
+    stack.position.set(x * 3.2, 0.8, 11.2);
+    d.group.add(stack);
+    neon(d.group, 0xff4fa3, x * 3.2, 1.35, 11.5, 0.45, 0.28, 0.08);
+  }
 
   return {
     id: "club",
@@ -713,9 +727,9 @@ function club(reducedMotion: boolean): MapRuntime {
       floorMat.uniforms.uTime.value = reducedMotion ? 0 : t;
       if (!reducedMotion) {
         const pulse = Math.sin(t * 8);
-        strobe.intensity = 0;
-        pink.intensity = 1.1 + Math.sin(t * 2.1) * 0.25;
-        cyan.intensity = 0.9 + Math.sin(t * 1.7 + 1) * 0.2;
+        strobe.intensity = pulse > 0.9 ? 1.2 : 0;
+        pink.intensity = 7 + Math.sin(t * 2.1) * 1.4;
+        cyan.intensity = 6 + Math.sin(t * 1.7 + 1) * 1.2;
         const a = t * 0.7;
         sweepA.target.position.set(Math.cos(a) * 6, 0, Math.sin(a) * 6);
         sweepB.target.position.set(Math.cos(a + 2) * 6, 0, Math.sin(a + 1.4) * 5);
