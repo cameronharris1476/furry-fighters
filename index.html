@@ -34,8 +34,8 @@
           <button class="folk" type="button" data-folk="wyatt" style="--tag:#5ec8ff"><strong>Wyatt</strong><em>Hat and sunglasses</em></button>
         </div>
         <ul class="how">
-          <li>Left stick moves. Swipe the open screen to look. The aim stick in the bottom-right is for fine aim and fires while you hold it.</li>
-          <li>Jump, gun, and shop sit above the aim stick. An empty gun reloads itself.</li>
+          <li>Left thumb moves. Drag the right side to look. Hold FIRE to shoot, and drag it to aim.</li>
+          <li>Jump, gun, and shop sit beside FIRE. An empty gun reloads itself.</li>
           <li>Desktop: click to shoot, mouse to look, WASD, R, Space, B shop.</li>
         </ul>
         <button id="btn-continue" type="button" hidden>Continue</button>
@@ -44,7 +44,7 @@
           <button id="btn-host" type="button">Host co-op</button>
           <button id="btn-settings" class="gear" type="button" aria-label="Settings">⚙</button>
         </div>
-        <p class="fine">Add to Home Screen for a fullscreen icon. Headphones help — the sounds are synthesized.</p>
+        <p class="fine">Add to Home Screen for a fullscreen icon. Music: Racing Game Menu and Heavy Battle 1 by MintoDog (CC0).</p>
       </div>
       <div class="map-col">
       <div class="diffs" id="diffs">
@@ -93,6 +93,7 @@
         <span class="coin-pill"><i></i><b id="coin-label">0</b></span>
         <span id="gun-label">Sidearm</span>
         <span id="ammo-label">12</span>
+        <button id="btn-chat" type="button" hidden>CHAT <b id="chat-badge" hidden></b></button>
         <button id="btn-mute" type="button">SND</button>
         <button id="btn-settings-hud" type="button" aria-label="Settings">⚙</button>
       </header>
@@ -115,8 +116,16 @@
       <div id="prompt"></div>
       <div id="intermission" hidden></div>
       <div id="stick"><div id="knob"></div></div>
-      <div id="aimstick"><div id="aimknob"></div></div>
+      <div id="chat" hidden>
+        <div id="chat-log"></div>
+        <form id="chat-form">
+          <input id="chat-input" maxlength="80" enterkeyhint="send" autocomplete="off" placeholder="Message" />
+          <button type="submit">Send</button>
+        </form>
+      </div>
+      <p id="chat-blip" hidden></p>
       <div id="cluster">
+        <button id="btn-fire" type="button">FIRE</button>
         <div class="ability-row">
           <button id="ab-dash" class="ab" type="button" data-ability="dash" hidden><span class="veil"></span><span class="ab-label">DASH</span></button>
           <button id="ab-grenade" class="ab" type="button" data-ability="grenade" hidden><span class="veil"></span><span class="ab-label">NADE</span></button>
@@ -192,12 +201,12 @@
         <input id="music-vol" type="range" min="0" max="1" step="0.05" value="0.75" />
         <label class="sens" for="sfx-vol">Sound effects <b id="sfx-value">1.00</b></label>
         <input id="sfx-vol" type="range" min="0" max="1" step="0.05" value="1" />
-        <label class="sens" for="sens">Aim sensitivity <b id="sens-value">0.65</b></label>
-        <input id="sens" type="range" min="0.3" max="1.6" step="0.05" value="0.65" />
-        <p class="fine">The bottom-right stick. Low is steady. High turns faster. Holding it fires.</p>
-        <label class="sens" for="look-sens">Look (swipe) sensitivity <b id="look-sens-value">1.00</b></label>
-        <input id="look-sens" type="range" min="0.4" max="2.2" step="0.05" value="1" />
-        <p class="fine">A finger on the open screen turns the camera and does not fire. Saved on this device.</p>
+        <label class="sens" for="look-sens">Look sensitivity <b id="look-sens-value">1.15</b></label>
+        <input id="look-sens" type="range" min="0.45" max="2.4" step="0.05" value="1.15" />
+        <p class="fine">Drag the right half of the screen to turn. Higher turns faster. Saved on this device.</p>
+        <label class="sens" for="fire-sens">Fire-drag sensitivity <b id="fire-sens-value">0.90</b></label>
+        <input id="fire-sens" type="range" min="0.35" max="2.2" step="0.05" value="0.9" />
+        <p class="fine">Hold FIRE to shoot. Drag that same thumb to aim. This slider only affects that drag.</p>
         <div class="case-actions">
           <button id="btn-settings-close" type="button">Done</button>
         </div>

@@ -37,21 +37,21 @@ await page.screenshot({ path: `${out}/screenshot_v4_characters.png` });
 await page.click("#btn-settings");
 await page.waitForSelector("#settings.on");
 const sens = await page.evaluate(() => ({
-  value: document.getElementById("sens").value,
-  read: document.getElementById("sens-value").textContent,
+  fire: document.getElementById("fire-sens").value,
+  fireRead: document.getElementById("fire-sens-value").textContent,
   look: document.getElementById("look-sens").value,
   lookRead: document.getElementById("look-sens-value").textContent,
 }));
-assert(Number(sens.value) <= 0.7, `default aim sensitivity too high ${sens.value}`);
-assert(Math.abs(Number(sens.look) - 1) < 0.02, `default look sensitivity ${sens.look}`);
+assert(Math.abs(Number(sens.fire) - 0.9) < 0.02, `default fire-drag sensitivity ${sens.fire}`);
+assert(Math.abs(Number(sens.look) - 1.15) < 0.02, `default look sensitivity ${sens.look}`);
 await page.screenshot({ path: `${out}/screenshot_v6_settings.png` });
 await page.evaluate(() => {
-  const slider = document.getElementById("sens");
-  slider.value = "0.4";
+  const slider = document.getElementById("fire-sens");
+  slider.value = "0.7";
   slider.dispatchEvent(new Event("input", { bubbles: true }));
 });
-const saved = await page.evaluate(() => localStorage.getItem("furry-front-sens"));
-assert(saved === "0.4", `sensitivity did not save (${saved})`);
+const saved = await page.evaluate(() => localStorage.getItem("furry-front-fire"));
+assert(saved === "0.7", `fire sensitivity did not save (${saved})`);
 await page.evaluate(() => {
   const slider = document.getElementById("look-sens");
   slider.value = "1.4";
@@ -66,9 +66,12 @@ await page.evaluate(() => {
 });
 await page.click("#btn-settings-close");
 await page.evaluate(() => {
-  const slider = document.getElementById("sens");
-  slider.value = "0.65";
+  const slider = document.getElementById("fire-sens");
+  slider.value = "0.9";
   slider.dispatchEvent(new Event("input", { bubbles: true }));
+  const look = document.getElementById("look-sens");
+  look.value = "1.15";
+  look.dispatchEvent(new Event("input", { bubbles: true }));
 });
 await page.screenshot({ path: `${out}/screenshot_menu.png` });
 
@@ -95,28 +98,25 @@ for (const id of ["beach", "swamp", "club"]) {
   await page.evaluate(() => document.getElementById("banner")?.classList.remove("show"));
   await page.screenshot({ path: `${out}/screenshot_v3_${id}.png` });
   const touchUi = await page.evaluate(() => {
-    const stick = document.getElementById("stick").getBoundingClientRect();
-    const aim = document.getElementById("aimstick").getBoundingClientRect();
+    const fire = document.getElementById("btn-fire").getBoundingClientRect();
     const cluster = document.getElementById("cluster").getBoundingClientRect();
-    const overlap = !(aim.right < cluster.left || aim.left > cluster.right || aim.bottom < cluster.top || aim.top > cluster.bottom);
     return {
-      stick: getComputedStyle(document.getElementById("stick")).display,
-      aim: getComputedStyle(document.getElementById("aimstick")).display,
-      fire: document.getElementById("btn-fire"),
+      aim: document.getElementById("aimstick"),
       auto: document.getElementById("btn-auto"),
-      aimRight: aim.right,
-      aimBottom: aim.bottom,
-      overlap,
+      fireDisplay: getComputedStyle(document.getElementById("btn-fire")).display,
+      stickOn: document.getElementById("stick").classList.contains("on"),
+      fireRight: fire.right,
+      fireBottom: fire.bottom,
       width: window.innerWidth,
       height: window.innerHeight,
-      stickLeft: stick.left,
+      clusterRight: cluster.right,
     };
   });
-  assert(touchUi.stick !== "none", "joystick hidden");
-  assert(touchUi.aim !== "none", "aim stick hidden");
-  assert(!touchUi.fire && !touchUi.auto, "fire and auto buttons should be gone");
-  assert(touchUi.aimRight > touchUi.width - 24 && touchUi.aimBottom > touchUi.height - 24, `aim stick is not bottom-right ${JSON.stringify(touchUi)}`);
-  assert(touchUi.overlap === false, `aim stick overlaps the buttons ${JSON.stringify(touchUi)}`);
+  assert(touchUi.aim === null, "aim stick should be gone");
+  assert(!touchUi.auto, "auto button should be gone");
+  assert(touchUi.fireDisplay !== "none", "fire button hidden");
+  assert(touchUi.stickOn === false, "move stick should stay hidden until a thumb lands");
+  assert(touchUi.fireRight > touchUi.width * 0.7 && touchUi.fireBottom > touchUi.height * 0.45, `fire button is not on the right ${JSON.stringify(touchUi)}`);
 }
 assert(backgrounds.beach !== backgrounds.swamp && backgrounds.swamp !== backgrounds.club, JSON.stringify(backgrounds));
 
@@ -124,16 +124,14 @@ await page.evaluate(() => window.__game.start("beach", { wave: 1 }));
 await page.waitForTimeout(200);
 const moved = await page.evaluate(async () => {
   const before = window.__game.player();
-  const stick = document.getElementById("stick");
-  const rect = stick.getBoundingClientRect();
-  const cx = rect.left + rect.width / 2;
-  const cy = rect.top + rect.height / 2;
-  const ev = (type, x, y) =>
-    stick.dispatchEvent(
+  const cx = 80;
+  const cy = window.innerHeight * 0.62;
+  const ev = (type, x, y, id = 7) =>
+    window.dispatchEvent(
       new PointerEvent(type, {
         bubbles: true,
         cancelable: true,
-        pointerId: 7,
+        pointerId: id,
         pointerType: "touch",
         isPrimary: true,
         buttons: 1,
@@ -141,44 +139,49 @@ const moved = await page.evaluate(async () => {
         clientY: y,
       }),
     );
-  ev("pointerdown", cx, cy - 42);
-  ev("pointermove", cx, cy - 42);
+  ev("pointerdown", cx, cy);
+  ev("pointermove", cx, cy - 48);
   await new Promise((r) => setTimeout(r, 450));
   const after = window.__game.player();
-  ev("pointerup", cx, cy);
-  return { before, after, rect };
+  const yawBefore = after.yaw;
+  ev("pointerdown", window.innerWidth * 0.72, cy, 8);
+  ev("pointermove", window.innerWidth * 0.72 + 90, cy, 8);
+  await new Promise((r) => setTimeout(r, 200));
+  const both = window.__game.player();
+  ev("pointerup", cx, cy - 48, 7);
+  ev("pointerup", window.innerWidth * 0.72 + 90, cy, 8);
+  return { before, after, both, yawBefore };
 });
 const dz = moved.after.z - moved.before.z;
 const dx = moved.after.x - moved.before.x;
 assert(Math.hypot(dx, dz) > 0.35, `joystick did not move player ${JSON.stringify(moved)}`);
+assert(Math.abs(moved.both.yaw - moved.yawBefore) > 0.08, `look did not turn while moving ${JSON.stringify(moved)}`);
+assert(Math.hypot(moved.both.x - moved.before.x, moved.both.z - moved.before.z) > 0.35, `move stopped when look started ${JSON.stringify(moved)}`);
 
 const looked = await page.evaluate(async () => {
   const before = window.__game.player().yaw;
-  const look = document.getElementById("aimstick");
-  const rect = look.getBoundingClientRect();
-  const cx = rect.left + rect.width / 2;
-  const cy = rect.top + rect.height / 2;
-  const ev = (type, x, y) =>
-    look.dispatchEvent(
+  const x = window.innerWidth * 0.75;
+  const y = window.innerHeight * 0.45;
+  const ev = (type, cx, cy) =>
+    window.dispatchEvent(
       new PointerEvent(type, {
         bubbles: true,
         cancelable: true,
-        pointerId: 8,
+        pointerId: 9,
         pointerType: "touch",
-        isPrimary: true,
         buttons: 1,
-        clientX: x,
-        clientY: y,
+        clientX: cx,
+        clientY: cy,
       }),
     );
-  ev("pointerdown", cx + 40, cy);
-  ev("pointermove", cx + 40, cy);
-  await new Promise((r) => setTimeout(r, 450));
+  ev("pointerdown", x, y);
+  ev("pointermove", x + 70, y);
+  await new Promise((r) => setTimeout(r, 80));
   const after = window.__game.player().yaw;
-  ev("pointerup", cx, cy);
+  ev("pointerup", x + 70, y);
   return { before, after };
 });
-assert(Math.abs(looked.after - looked.before) > 0.05, `aim stick did not yaw ${JSON.stringify(looked)}`);
+assert(Math.abs(looked.after - looked.before) > 0.05, `right-side drag did not yaw ${JSON.stringify(looked)}`);
 
 const swiped = await page.evaluate(async () => {
   window.__game.clearMobs();
@@ -187,7 +190,7 @@ const swiped = await page.evaluate(async () => {
   const beforeKills = window.__game.snapshot().kills;
   const canvas = document.getElementById("view");
   const rect = canvas.getBoundingClientRect();
-  const x = rect.left + rect.width * 0.42;
+  const x = rect.left + rect.width * 0.68;
   const y = rect.top + rect.height * 0.48;
   const ev = (type, cx, cy) =>
     canvas.dispatchEvent(
@@ -219,28 +222,14 @@ assert(Math.abs(swiped.afterYaw - swiped.beforeYaw) > 0.45, `swipe look too smal
 assert(swiped.afterKills === swiped.beforeKills, `swipe look fired ${JSON.stringify(swiped)}`);
 assert(Math.abs(swiped.buttonYaw) < 0.05, `button drag turned the camera ${swiped.buttonYaw}`);
 
-await page.evaluate(() => {
-  const look = document.getElementById("aimstick");
-  const rect = look.getBoundingClientRect();
-  const cx = rect.left + rect.width / 2;
-  const cy = rect.top + rect.height / 2;
-  look.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerId: 11, pointerType: "touch", isPrimary: true, buttons: 1, clientX: cx + 28, clientY: cy - 16 }));
-  look.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, cancelable: true, pointerId: 11, pointerType: "touch", isPrimary: true, buttons: 1, clientX: cx + 28, clientY: cy - 16 }));
-});
-await page.waitForTimeout(80);
 await page.screenshot({ path: `${out}/screenshot_v6_hud.png` });
-await page.evaluate(() => {
-  const look = document.getElementById("aimstick");
-  const rect = look.getBoundingClientRect();
-  look.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, pointerId: 11, pointerType: "touch", buttons: 0, clientX: rect.left, clientY: rect.top }));
-});
 
 const shot = await page.evaluate(async () => {
   window.__game.teleport(0, -4, Math.PI, -0.12);
   window.__game.spawn("fox", 0, 2);
   await new Promise((r) => setTimeout(r, 400));
   const before = window.__game.snapshot();
-  const look = document.getElementById("aimstick");
+  const look = document.getElementById("btn-fire");
   const rect = look.getBoundingClientRect();
   const cx = rect.left + rect.width / 2;
   const cy = rect.top + rect.height / 2;
@@ -428,7 +417,7 @@ const resumed = await page.evaluate(() => {
 assert(resumed.wave === 2, `resumed wave ${resumed.wave}`);
 assert(resumed.coins === 33, `resumed coins ${resumed.coins}`);
 assert(resumed.boards === 1, `boards not restored ${resumed.boards}`);
-assert(resumed.saved === 37 && resumed.version === 3, JSON.stringify(resumed));
+assert(resumed.saved === 37 && resumed.version === 4, JSON.stringify(resumed));
 
 if (errors.length) {
   console.error(errors.join("\n"));

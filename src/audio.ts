@@ -10,17 +10,22 @@ export class AudioBus {
   private sfxVol = 1;
   private musicVol = 0.75;
   private scene: "menu" | "fight" | "off" = "off";
-  private nextAt = 0;
-  private beat = 0;
+  private tracks = new Map<string, AudioBuffer>();
+  private loading: Promise<void> | null = null;
+  private loopTimer = 0;
+  private loopToken = 0;
 
   unlock(): void {
     const ctx = this.ensure();
-    if (ctx.state === "suspended") void ctx.resume();
+    const resume = ctx.state === "suspended" ? ctx.resume() : Promise.resolve();
+    void resume.then(() => this.restartMusic());
   }
 
   setMuted(on: boolean): void {
     this.muted = on;
     this.applyGains();
+    if (on) this.stopMusic();
+    else this.restartMusic();
   }
 
   setSfxVolume(v: number): void {
@@ -31,29 +36,20 @@ export class AudioBus {
   setMusicVolume(v: number): void {
     this.musicVol = Math.max(0, Math.min(1, v));
     this.applyGains();
+    if (this.musicVol <= 0.01) this.stopMusic();
+    else if (this.loopTimer === 0) this.restartMusic();
   }
 
   setScene(scene: "menu" | "fight" | "off"): void {
     if (this.scene === scene) return;
     this.scene = scene;
-    this.beat = 0;
-    this.nextAt = 0;
+    this.restartMusic();
   }
 
   drive(): void {
-    if (this.muted || this.scene === "off" || this.musicVol <= 0.01) return;
-    const ctx = this.ctx;
-    if (!ctx || !this.musicGain) return;
-    if (ctx.state === "suspended") return;
-    const bpm = this.scene === "menu" ? 142 : 168;
-    const step = 60 / bpm / 2;
-    if (this.nextAt < ctx.currentTime) this.nextAt = ctx.currentTime + 0.02;
-    const horizon = ctx.currentTime + 0.18;
-    while (this.nextAt < horizon) {
-      this.playStep(this.scene, this.beat, this.nextAt);
-      this.beat = (this.beat + 1) % 16;
-      this.nextAt += step;
-    }
+    if (!this.ctx || this.ctx.state !== "running") return;
+    if (this.muted || this.scene === "off" || this.musicVol <= 0.01 || this.loading) return;
+    if (this.loopTimer === 0) this.restartMusic();
   }
 
   private applyGains(): void {
@@ -86,66 +82,64 @@ export class AudioBus {
     return this.ctx;
   }
 
-  private playStep(scene: "menu" | "fight", step: number, when: number): void {
-    const menuBass = [110, 0, 130.81, 0, 146.83, 0, 130.81, 110, 98, 0, 110, 0, 164.81, 146.83, 130.81, 0];
-    const menuLead = [0, 329.63, 0, 392, 0, 349.23, 0, 0, 0, 311.13, 0, 349.23, 0, 392, 0, 329.63];
-    const fightBass = [73.42, 77.78, 98, 73.42, 116.54, 98, 87.31, 73.42, 73.42, 0, 87.31, 98, 116.54, 98, 77.78, 73.42];
-    const fightLead = [0, 0, 233.08, 0, 277.18, 0, 0, 196, 0, 311.13, 0, 233.08, 0, 349.23, 0, 196];
-    const bass = scene === "menu" ? menuBass[step] : fightBass[step];
-    const lead = scene === "menu" ? menuLead[step] : fightLead[step];
-    if (bass) this.blip(bass, when, 0.16, "sawtooth", scene === "menu" ? 0.16 : 0.2);
-    if (lead) this.blip(lead, when, 0.09, "square", 0.045);
-    if (step % 4 === 0) this.thump(when, scene === "fight" ? 0.22 : 0.14);
-    if (step % 2 === 1) this.hat(when, 0.04);
+  private stopMusic(): void {
+    this.loopToken += 1;
+    window.clearTimeout(this.loopTimer);
+    this.loopTimer = 0;
   }
 
-  private blip(freq: number, when: number, dur: number, type: OscillatorType, peak: number): void {
-    if (!this.ctx || !this.musicGain) return;
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, when);
-    g.gain.setValueAtTime(0.0001, when);
-    g.gain.exponentialRampToValueAtTime(Math.max(0.001, peak), when + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
-    osc.connect(g);
-    g.connect(this.musicGain);
-    osc.start(when);
-    osc.stop(when + dur + 0.02);
+  private restartMusic(): void {
+    this.stopMusic();
+    if (!this.ctx || !this.musicGain || this.scene === "off" || this.muted || this.musicVol <= 0.01) return;
+    if (this.ctx.state !== "running") return;
+    const cached = this.tracks.get(this.scene);
+    if (!cached) {
+      void this.ensureTracks().then(() => this.restartMusic());
+      return;
+    }
+    this.scheduleLoop(cached, this.ctx.currentTime + 0.05, this.loopToken);
   }
 
-  private thump(when: number, peak: number): void {
-    if (!this.ctx || !this.musicGain) return;
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(90, when);
-    osc.frequency.exponentialRampToValueAtTime(42, when + 0.12);
-    g.gain.setValueAtTime(0.0001, when);
-    g.gain.exponentialRampToValueAtTime(Math.max(0.001, peak), when + 0.008);
-    g.gain.exponentialRampToValueAtTime(0.0001, when + 0.16);
-    osc.connect(g);
-    g.connect(this.musicGain);
-    osc.start(when);
-    osc.stop(when + 0.18);
+  private ensureTracks(): Promise<void> {
+    if (this.tracks.size >= 2) return Promise.resolve();
+    if (this.loading) return this.loading;
+    this.loading = (async () => {
+      const ctx = this.ensure();
+      for (const [name, url] of [
+        ["menu", "./music/menu.mp3"],
+        ["fight", "./music/fight.mp3"],
+      ] as const) {
+        if (this.tracks.has(name)) continue;
+        const res = await fetch(url);
+        if (!res.ok) continue;
+        const raw = await res.arrayBuffer();
+        const audio = await ctx.decodeAudioData(raw.slice(0));
+        this.tracks.set(name, audio);
+      }
+    })().finally(() => {
+      this.loading = null;
+    });
+    return this.loading;
   }
 
-  private hat(when: number, peak: number): void {
-    if (!this.ctx || !this.musicGain || !this.noise) return;
+  private scheduleLoop(buf: AudioBuffer, when: number, token: number): void {
+    if (token !== this.loopToken || !this.ctx || !this.musicGain) return;
+    const fade = 0.16;
     const src = this.ctx.createBufferSource();
-    src.buffer = this.noise;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = "highpass";
-    filter.frequency.value = 4200;
     const g = this.ctx.createGain();
+    src.buffer = buf;
+    const end = when + buf.duration;
     g.gain.setValueAtTime(0.0001, when);
-    g.gain.exponentialRampToValueAtTime(Math.max(0.001, peak), when + 0.004);
-    g.gain.exponentialRampToValueAtTime(0.0001, when + 0.04);
-    src.connect(filter);
-    filter.connect(g);
+    g.gain.exponentialRampToValueAtTime(1, when + fade);
+    g.gain.setValueAtTime(1, Math.max(when + fade + 0.01, end - fade));
+    g.gain.exponentialRampToValueAtTime(0.0001, end);
+    src.connect(g);
     g.connect(this.musicGain);
     src.start(when);
-    src.stop(when + 0.05);
+    src.stop(end + 0.02);
+    const next = end - fade;
+    const wait = Math.max(0, (next - this.ctx.currentTime) * 1000);
+    this.loopTimer = window.setTimeout(() => this.scheduleLoop(buf, next, token), wait);
   }
 
   private envGain(duration: number, peak: number, attack = 0.005): GainNode {

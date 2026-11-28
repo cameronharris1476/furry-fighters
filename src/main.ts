@@ -33,13 +33,13 @@ const hud = new Hud({
     game.startMap((snap.map ?? "beach") as MapId);
   },
   onMenu: () => game.startMenu(),
-  onSens: (v) => {
-    localStorage.setItem("furry-front-sens", String(v));
-    game.setSensitivity(v);
-  },
   onLookSens: (v) => {
     localStorage.setItem("furry-front-look", String(v));
     game.setLookSensitivity(v);
+  },
+  onFireSens: (v) => {
+    localStorage.setItem("furry-front-fire", String(v));
+    game.setFireSensitivity(v);
   },
   onMusic: (v) => {
     localStorage.setItem("furry-front-music", String(v));
@@ -72,6 +72,8 @@ const hud = new Hud({
     audio.unlock();
     void game.continueRun();
   },
+  onChat: (text) => game.postChat(text),
+  onChatToggle: () => game.toggleChat(),
 });
 
 try {

@@ -50,8 +50,8 @@ export interface HudHooks {
   onShopNext: () => void;
   onRetry: () => void;
   onMenu: () => void;
-  onSens: (v: number) => void;
   onLookSens: (v: number) => void;
+  onFireSens: (v: number) => void;
   onMusic: (v: number) => void;
   onSfx: (v: number) => void;
   onMuteMenu: () => void;
@@ -66,6 +66,8 @@ export interface HudHooks {
   onReviveUp: () => void;
   onFolk: (id: string) => void;
   onContinue: () => void;
+  onChat: (text: string) => void;
+  onChatToggle: () => void;
 }
 
 const ABILITY_LABEL: Record<AbilityId, string> = {
@@ -127,10 +129,10 @@ export class Hud {
     document.getElementById("rebuild")?.addEventListener("click", () => this.hooks.onRebuild());
     const revive = document.getElementById("revive");
     if (revive) this.bindRevive(revive);
-    const sens = document.getElementById("sens") as HTMLInputElement | null;
-    sens?.addEventListener("input", () => this.hooks.onSens(Number(sens.value)));
     const look = document.getElementById("look-sens") as HTMLInputElement | null;
     look?.addEventListener("input", () => this.hooks.onLookSens(Number(look.value)));
+    const fire = document.getElementById("fire-sens") as HTMLInputElement | null;
+    fire?.addEventListener("input", () => this.hooks.onFireSens(Number(fire.value)));
     const music = document.getElementById("music-vol") as HTMLInputElement | null;
     music?.addEventListener("input", () => this.hooks.onMusic(Number(music.value)));
     const sfx = document.getElementById("sfx-vol") as HTMLInputElement | null;
@@ -141,6 +143,14 @@ export class Hud {
     document.getElementById("btn-settings-hud")?.addEventListener("click", openSettings);
     document.getElementById("btn-settings-close")?.addEventListener("click", () => {
       document.getElementById("settings")?.classList.remove("on");
+    });
+    document.getElementById("btn-chat")?.addEventListener("click", () => this.hooks.onChatToggle());
+    document.getElementById("chat-form")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const input = document.getElementById("chat-input") as HTMLInputElement | null;
+      const text = input?.value || "";
+      if (input) input.value = "";
+      this.hooks.onChat(text);
     });
   }
 
@@ -183,18 +193,76 @@ export class Hud {
     });
   }
 
-  setSensitivity(v: number): void {
-    const sens = document.getElementById("sens") as HTMLInputElement | null;
-    if (sens) sens.value = String(v);
-    const read = document.getElementById("sens-value");
-    if (read) read.textContent = (Number.isFinite(v) ? v : 0.65).toFixed(2);
-  }
-
   setLookSensitivity(v: number): void {
     const sens = document.getElementById("look-sens") as HTMLInputElement | null;
     if (sens) sens.value = String(v);
     const read = document.getElementById("look-sens-value");
-    if (read) read.textContent = (Number.isFinite(v) ? v : 1).toFixed(2);
+    if (read) read.textContent = (Number.isFinite(v) ? v : 1.15).toFixed(2);
+  }
+
+  setFireSensitivity(v: number): void {
+    const sens = document.getElementById("fire-sens") as HTMLInputElement | null;
+    if (sens) sens.value = String(v);
+    const read = document.getElementById("fire-sens-value");
+    if (read) read.textContent = (Number.isFinite(v) ? v : 0.9).toFixed(2);
+  }
+
+  setChatVisible(on: boolean): void {
+    const btn = document.getElementById("btn-chat");
+    if (btn) btn.hidden = !on;
+    if (!on) this.closeChat();
+  }
+
+  toggleChat(): boolean {
+    const panel = document.getElementById("chat");
+    const open = !!panel && panel.hidden;
+    if (panel) panel.hidden = !open;
+    const badge = document.getElementById("chat-badge");
+    if (open && badge) {
+      badge.hidden = true;
+      badge.textContent = "";
+    }
+    if (open) {
+      const input = document.getElementById("chat-input") as HTMLInputElement | null;
+      input?.focus();
+    }
+    return open;
+  }
+
+  closeChat(): void {
+    const panel = document.getElementById("chat");
+    if (panel) panel.hidden = true;
+  }
+
+  pushChat(row: { name: string; folk: string; text: string }, open: boolean): void {
+    const log = document.getElementById("chat-log");
+    if (log) {
+      const line = document.createElement("div");
+      const who = document.createElement("b");
+      who.textContent = `${row.name} · ${row.folk}`;
+      line.append(who, document.createTextNode(` ${row.text}`));
+      log.append(line);
+      while (log.children.length > 24) log.firstChild?.remove();
+      log.scrollTop = log.scrollHeight;
+    }
+    if (open) return;
+    const badge = document.getElementById("chat-badge");
+    if (badge) {
+      const n = Number(badge.textContent || "0") + 1;
+      badge.textContent = String(Math.min(9, n));
+      badge.hidden = false;
+    }
+    const blip = document.getElementById("chat-blip");
+    if (blip) {
+      blip.hidden = false;
+      blip.textContent = `${row.name}: ${row.text}`;
+      blip.style.animation = "none";
+      void blip.offsetWidth;
+      blip.style.animation = "";
+      window.setTimeout(() => {
+        if (blip.textContent === `${row.name}: ${row.text}`) blip.hidden = true;
+      }, 3200);
+    }
   }
 
   setMusicVolume(v: number): void {

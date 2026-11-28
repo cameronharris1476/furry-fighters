@@ -255,10 +255,9 @@ export class Game {
   private hurtDir = 0;
   private flashT = 0;
   private stepT = 0;
-  private sensitivity = 0.65;
-  private lookSensitivity = 1;
-  private aimYawRate = 0;
-  private aimPitchRate = 0;
+  private lookSensitivity = 1.15;
+  private fireSensitivity = 0.9;
+  private chatOpen = false;
   private saveAt = 0;
   private creditId: string | null = null;
   private waveBonus = { wave: 0, amount: 0 };
@@ -299,10 +298,12 @@ export class Game {
     this.scene.add(this.camera);
     this.ringGeo.rotateX(-Math.PI / 2);
     this.spawnPools();
-    const saved = Number(localStorage.getItem("furry-front-sens") || "0.65");
-    this.setSensitivity(Number.isFinite(saved) ? saved : 0.65);
-    const lookSaved = Number(localStorage.getItem("furry-front-look") || "1");
-    this.setLookSensitivity(Number.isFinite(lookSaved) ? lookSaved : 1);
+    const lookRaw = localStorage.getItem("furry-front-look");
+    this.setLookSensitivity(lookRaw == null ? 1.15 : Number(lookRaw));
+    const fireRaw = localStorage.getItem("furry-front-fire");
+    const legacyAim = Number(localStorage.getItem("furry-front-sens"));
+    const fireDefault = Number.isFinite(legacyAim) && legacyAim > 0 ? (legacyAim / 0.65) * 0.9 : 0.9;
+    this.setFireSensitivity(fireRaw == null ? fireDefault : Number(fireRaw));
     this.folkId = folkById(localStorage.getItem("furry-front-folk")).id;
     this.session.folk = this.folkId;
     this.hud.markFolk(this.folkId);
@@ -392,6 +393,7 @@ export class Game {
   private frame(): void {
     const dt = Math.min(0.05, this.clock.getDelta());
     this.audio.drive();
+    this.hud.setChatVisible(this.phase !== "menu" && this.phase !== "gameover" && this.partyCount() >= 2);
     const edges = this.input.consumeEdges();
     if (edges.mute) this.toggleMute();
     if (edges.shop) this.tryShop();
@@ -428,20 +430,9 @@ export class Game {
     this.time += dt;
     if (this.map) this.map.update(this.time);
     const look = this.input.consumeLook();
-    if (look.touch) {
-      const swipe = 0.0048 * this.lookSensitivity;
-      this.player.yaw -= look.x * swipe;
-      this.player.pitch = THREE.MathUtils.clamp(this.player.pitch - look.y * swipe, -1.15, 1.15);
-    } else {
-      this.player.yaw -= look.x * 0.00215 * this.sensitivity;
-      this.player.pitch = THREE.MathUtils.clamp(this.player.pitch - look.y * 0.00215 * this.sensitivity, -1.15, 1.15);
-    }
-    const yawTarget = this.input.aimHeld ? stickCurve(this.input.aimX) * 1.05 * this.sensitivity : 0;
-    const pitchTarget = this.input.aimHeld ? stickCurve(this.input.aimY) * 0.68 * this.sensitivity : 0;
-    this.aimYawRate = THREE.MathUtils.damp(this.aimYawRate, yawTarget, 9, dt);
-    this.aimPitchRate = THREE.MathUtils.damp(this.aimPitchRate, pitchTarget, 9, dt);
-    this.player.yaw -= this.aimYawRate * dt;
-    this.player.pitch = THREE.MathUtils.clamp(this.player.pitch - this.aimPitchRate * dt, -1.15, 1.15);
+    const fireLook = this.input.consumeFireLook();
+    this.applyLook(look.x, look.y, look.touch ? 0.0046 * this.lookSensitivity : 0.00215 * this.lookSensitivity);
+    this.applyLook(fireLook.x, fireLook.y, 0.0042 * this.fireSensitivity);
     if (this.session.role === "client") {
       this.clientSim(dt, edges);
       return;
@@ -580,7 +571,7 @@ export class Game {
       if (this.player.reloadT <= 0) this.player.mags[gun.id] = gun.mag;
       return;
     }
-    if (!this.input.fireHeld && !this.input.aimHeld) return;
+    if (!this.input.fireHeld && !this.autofire) return;
     if (this.hostDown) return;
     if (this.player.shotT > 0) return;
     if ((this.player.mags[gun.id] ?? 0) <= 0) {
@@ -1193,6 +1184,7 @@ export class Game {
       playerZ: target.z,
       time: this.time,
       colliders: this.worldColliders(),
+      gapColliders: this.map?.colliders ?? [],
       damagePlayer: (amount: number, kx: number, kz: number) => this.hurtBody(target.id, amount, kx, kz),
       slowPlayer: (seconds: number) => {
         if (target.id === "host") this.player.slowDebuff = Math.max(this.player.slowDebuff, seconds);
@@ -1695,14 +1687,38 @@ export class Game {
     else this.renderer.render(this.scene, this.camera);
   }
 
-  setSensitivity(v: number): void {
-    this.sensitivity = THREE.MathUtils.clamp(Number.isFinite(v) ? v : 0.65, 0.3, 1.8);
-    this.hud.setSensitivity(this.sensitivity);
+  setLookSensitivity(v: number): void {
+    this.lookSensitivity = THREE.MathUtils.clamp(Number.isFinite(v) ? v : 1.15, 0.4, 2.6);
+    this.hud.setLookSensitivity(this.lookSensitivity);
   }
 
-  setLookSensitivity(v: number): void {
-    this.lookSensitivity = THREE.MathUtils.clamp(Number.isFinite(v) ? v : 1, 0.35, 2.4);
-    this.hud.setLookSensitivity(this.lookSensitivity);
+  setFireSensitivity(v: number): void {
+    this.fireSensitivity = THREE.MathUtils.clamp(Number.isFinite(v) ? v : 0.9, 0.35, 2.2);
+    this.hud.setFireSensitivity(this.fireSensitivity);
+  }
+
+  toggleChat(): void {
+    if (this.partyCount() < 2) return;
+    this.chatOpen = this.hud.toggleChat();
+  }
+
+  postChat(text: string): void {
+    if (this.session.role === "solo" || this.partyCount() < 2) return;
+    if (this.session.role === "client") {
+      this.session.sendChat(text);
+      return;
+    }
+    const clean = text.replace(/[<>&]/g, "").replace(/\s+/g, " ").trim().slice(0, 80);
+    if (!clean) return;
+    this.session.broadcastChat("host", this.session.name, this.folkId, clean);
+    this.hud.pushChat({ name: this.session.name, folk: folkById(this.folkId).name, text: clean }, this.chatOpen);
+  }
+
+  private applyLook(dx: number, dy: number, scale: number): void {
+    const mag = Math.hypot(dx, dy);
+    const boost = mag < 8 ? 1 : 1 + Math.min(0.4, (mag - 8) / 72);
+    this.player.yaw -= dx * boost * scale;
+    this.player.pitch = THREE.MathUtils.clamp(this.player.pitch - dy * boost * scale, -1.15, 1.15);
   }
 
   setMusicVolume(v: number): void {
@@ -1752,8 +1768,9 @@ export class Game {
       name: this.session.name,
       room: hosting ? this.session.code : null,
       settings: {
-        aim: this.sensitivity,
+        aim: this.fireSensitivity,
         look: this.lookSensitivity,
+        fire: this.fireSensitivity,
         muted: this.audio.muted,
         music: this.audioVolume("music"),
         sfx: this.audioVolume("sfx"),
@@ -1767,8 +1784,8 @@ export class Game {
     const save = loadSave();
     if (!save) return;
     if (save.settings) {
-      this.setSensitivity(save.settings.aim);
       this.setLookSensitivity(save.settings.look);
+      this.setFireSensitivity(save.settings.fire);
       this.setMusicVolume(save.settings.music);
       this.setSfxVolume(save.settings.sfx);
       localStorage.setItem("furry-front-music", String(save.settings.music));
@@ -2216,6 +2233,10 @@ export class Game {
     this.session.onShot = (id, shot) => this.applyRemoteShot(id, shot);
     this.session.onAbility = (id, ability) => this.applyGuestAbility(id, ability);
     this.session.onBang = (id, shot) => this.showBang(id, shot);
+    this.session.onChat = (id, name, folk, text) => {
+      if (id === "host" && this.session.role === "host") return;
+      this.hud.pushChat({ name, folk: folkById(folk).name, text }, this.chatOpen);
+    };
     this.session.onBoom = (x, y, z, radius) => {
       this.spawnShock(x, z, radius, 0xffb24a, false, 0, 28);
       this.burst(x, y, z, 0xfff6d0, 10);
@@ -3042,6 +3063,8 @@ export class Game {
       armRepair: () => game.armRepair(),
       saveNow: () => game.saveRun(),
       continueRun: () => game.continueRun(),
+      postChat: (text: string) => game.postChat(text),
+      toggleChat: () => game.toggleChat(),
     };
   }
 }
@@ -3062,14 +3085,6 @@ function shareOrigin(): string {
   if (url.pathname.endsWith("index.html")) url.pathname = url.pathname.slice(0, -"index.html".length);
   if (!url.pathname.endsWith("/")) url.pathname += "/";
   return url.origin + url.pathname;
-}
-
-function stickCurve(v: number): number {
-  const dead = 0.16;
-  const a = Math.abs(v);
-  if (a <= dead) return 0;
-  const t = Math.min(1, (a - dead) / (1 - dead));
-  return Math.sign(v) * (0.16 * t + 0.84 * t * t * t);
 }
 
 function lerpAngle(a: number, b: number, t: number): number {

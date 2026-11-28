@@ -104,6 +104,19 @@ const sync = await host.evaluate(() => {
 const guestMap = await guest.evaluate(() => window.__game.snapshot().map);
 assert(sync.peers.length >= 2, `roster ${sync.peers.join(",")}`);
 assert(guestMap === "beach", guestMap);
+await host.evaluate(() => window.__game.postChat("hello <b>pack</b>"));
+await guest.waitForFunction(() => (document.getElementById("chat-blip")?.textContent || "").includes("hello"), undefined, { timeout: 4000 });
+const guestChat = await guest.evaluate(() => ({
+  blip: document.getElementById("chat-blip")?.textContent || "",
+  badge: document.getElementById("chat-badge")?.textContent || "",
+  html: document.getElementById("chat-log")?.innerHTML || "",
+}));
+assert(guestChat.blip.includes("hello") && !guestChat.blip.includes("<"), `chat leaked markup ${JSON.stringify(guestChat)}`);
+assert(Number(guestChat.badge) >= 1, `chat badge missing ${JSON.stringify(guestChat)}`);
+await guest.waitForFunction(() => document.getElementById("btn-chat")?.hidden === false, undefined, { timeout: 4000 });
+await guest.evaluate(() => window.__game.toggleChat());
+await guest.evaluate(() => window.__game.postChat("copy"));
+await host.waitForFunction(() => (document.getElementById("chat-log")?.textContent || "").includes("copy"), undefined, { timeout: 4000 });
 assert(sync.windows >= 4, "guest host map has no barricades");
 
 const boards = await host.evaluate(() => window.__game.snapshot().windows[0].boards);
@@ -116,7 +129,7 @@ const through = await host.evaluate(async () => {
   const yaw = gate.z < gate.inZ ? 0 : Math.PI;
   window.__game.teleport(gate.inX, gate.inZ, yaw, -0.05);
   const before = window.__game.snapshot().enemies.filter((e) => Math.abs(e.x - gate.x) < 1.2).reduce((s, e) => s + e.hp, 0);
-  const look = document.getElementById("aimstick");
+  const look = document.getElementById("btn-fire");
   const rect = look.getBoundingClientRect();
   const cx = rect.left + rect.width / 2;
   const cy = rect.top + rect.height / 2;
@@ -148,7 +161,7 @@ await host.waitForTimeout(350);
 const guestCoins = await guest.evaluate(() => window.__game.snapshot().coins);
 const guestShotsBefore = await guest.evaluate(() => window.__game.fx().shots);
 await guest.evaluate(async () => {
-  const look = document.getElementById("aimstick");
+  const look = document.getElementById("btn-fire");
   const rect = look.getBoundingClientRect();
   const cx = rect.left + rect.width / 2;
   const cy = rect.top + rect.height / 2;

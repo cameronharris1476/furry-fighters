@@ -54,6 +54,7 @@ export interface RemoteState {
   bleed: number;
   revPct: number;
   coopRank: number[];
+  seenChat?: number;
 }
 
 export interface EnemySnap {
@@ -91,7 +92,8 @@ type ClientMsg =
   | { t: "hello"; name: string; folk?: string }
   | { t: "move"; x: number; y: number; z: number; yaw: number; pitch: number; repair: boolean; revive: boolean; folk?: string; shot?: ShotPacket; coop?: number[] }
   | { t: "shot"; shot: ShotPacket }
-  | { t: "ability"; ability: AbilityPacket };
+  | { t: "ability"; ability: AbilityPacket }
+  | { t: "chat"; text: string };
 
 type HostMsg =
   | { t: "start"; map: MapId; difficulty?: string }
@@ -99,7 +101,12 @@ type HostMsg =
   | { t: "welcome"; color: number; slot: number }
   | { t: "bang"; id: string; shot: ShotPacket }
   | { t: "boom"; x: number; y: number; z: number; radius: number }
+  | { t: "chat"; id: string; name: string; folk: string; text: string }
   | WorldSnap;
+
+export function cleanChat(raw: string): string {
+  return raw.replace(/[<>&]/g, "").replace(/\s+/g, " ").trim().slice(0, 80);
+}
 
 function tagColor(id: FolkId): number {
   return Number.parseInt(folkById(id).tag.slice(1), 16);
@@ -147,6 +154,7 @@ export class Session {
   onAbility: ((id: string, ability: AbilityPacket) => void) | null = null;
   onBang: ((id: string, shot: ShotPacket) => void) | null = null;
   onBoom: ((x: number, y: number, z: number, radius: number) => void) | null = null;
+  onChat: ((id: string, name: string, folk: string, text: string) => void) | null = null;
 
   destroy(): void {
     window.clearTimeout(this.reopenTimer);
@@ -399,6 +407,16 @@ export class Session {
         this.onShot?.(conn.peer, msg.shot);
       } else if (msg.t === "ability") {
         this.onAbility?.(conn.peer, msg.ability);
+      } else if (msg.t === "chat") {
+        const remote = this.remotes.get(conn.peer);
+        if (!remote) return;
+        const text = cleanChat(msg.text);
+        if (!text) return;
+        const now = performance.now();
+        if (now - (remote.seenChat ?? 0) < 350) return;
+        remote.seenChat = now;
+        this.broadcastChat(conn.peer, remote.name, remote.folk, text);
+        this.onChat?.(conn.peer, remote.name, remote.folk, text);
       }
     });
     conn.on("close", () => {
@@ -437,6 +455,27 @@ export class Session {
 
   sendAbility(ability: AbilityPacket): void {
     this.conns.get("host")?.send({ t: "ability", ability });
+  }
+
+  sendChat(text: string): void {
+    const clean = cleanChat(text);
+    if (!clean) return;
+    try {
+      this.conns.get("host")?.send({ t: "chat", text: clean });
+    } catch {
+      /* the next line can be typed again */
+    }
+  }
+
+  broadcastChat(id: string, name: string, folk: string, text: string): void {
+    const msg: HostMsg = { t: "chat", id, name: name.slice(0, 16), folk, text };
+    for (const conn of this.conns.values()) {
+      try {
+        conn.send(msg);
+      } catch {
+        /* chat can be retyped */
+      }
+    }
   }
 
   sendStart(map: MapId, difficulty?: string): void {
@@ -490,6 +529,10 @@ export class Session {
     }
     if (msg.t === "boom") {
       this.onBoom?.(msg.x, msg.y, msg.z, msg.radius);
+      return;
+    }
+    if (msg.t === "chat") {
+      this.onChat?.(msg.id, msg.name, msg.folk, msg.text);
       return;
     }
     if (msg.t === "snap") this.onSnap?.(msg);

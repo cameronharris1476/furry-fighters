@@ -3,7 +3,7 @@ import { createBuild } from "./balance";
 import type { FolkId } from "./folk";
 import { folkById } from "./folk";
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 const KEY = "furry-front-run";
 
 export interface RunSettings {
@@ -12,6 +12,7 @@ export interface RunSettings {
   muted: boolean;
   music: number;
   sfx: number;
+  fire: number;
 }
 
 export interface RunSave {
@@ -79,7 +80,7 @@ export function migrate(raw: unknown): RunSave | null {
   const row = raw as Partial<RunSave> & { v?: number };
   const v = row.v ?? 0;
   if (v > SAVE_VERSION) return null;
-  if (v === 0 || v === 1 || v === 2 || v === 3) return normalize(row);
+  if (v === 0 || v === 1 || v === 2 || v === 3 || v === 4) return normalize(row);
   return null;
 }
 
@@ -117,6 +118,7 @@ function normalize(row: Partial<RunSave>): RunSave | null {
       muted: !!row.settings?.muted,
       music: clamp(row.settings?.music, 0, 1, 0.75),
       sfx: clamp(row.settings?.sfx, 0, 1, 1),
+      fire: clamp(row.settings?.fire, 0.35, 2.2, Number.isFinite(Number(row.settings?.aim)) ? (Number(row.settings?.aim) / 0.65) * 0.9 : 0.9),
     },
     difficulty: row.difficulty === "easy" || row.difficulty === "hard" || row.difficulty === "nightmare" ? row.difficulty : "normal",
     savedAt: Number(row.savedAt) || Date.now(),

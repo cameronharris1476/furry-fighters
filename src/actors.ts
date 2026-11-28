@@ -106,6 +106,7 @@ export interface SimWorld {
   playerZ: number;
   time: number;
   colliders: Collider[];
+  gapColliders: Collider[];
   damagePlayer: (amount: number, kx: number, kz: number) => void;
   slowPlayer: (seconds: number) => void;
   throwProjectile: (x: number, y: number, z: number, damage: number) => void;
@@ -408,11 +409,11 @@ function distTo(e: Enemy, x: number, z: number): number {
   return Math.hypot(x - e.x, z - e.z);
 }
 
-function steer(e: Enemy, dirx: number, dirz: number, speed: number, dt: number, colliders: Collider[]): void {
+function steer(e: Enemy, dirx: number, dirz: number, speed: number, dt: number, colliders: Collider[], sidestep = true): void {
   const len = Math.hypot(dirx, dirz) || 1;
   dirx /= len;
   dirz /= len;
-  if (e.stuckT > 0.35) {
+  if (sidestep && e.stuckT > 0.35) {
     const sx = -dirz * e.sidestep;
     const sz = dirx * e.sidestep;
     dirx = dirx * 0.2 + sx;
@@ -507,7 +508,7 @@ function updateGate(e: Enemy, dt: number, w: SimWorld): void {
   face(e, e.inX, e.inZ);
   if (e.state === "breach") {
     const d = Math.hypot(e.outX - e.x, e.outZ - e.z);
-    if (d > 0.55) steer(e, e.outX - e.x, e.outZ - e.z, e.speed, dt, w.colliders);
+    if (d > 0.55) steer(e, e.outX - e.x, e.outZ - e.z, e.speed, dt, w.gapColliders, false);
     else if (boards <= 0) {
       e.state = "enter";
       e.pathCd = 0;
@@ -537,7 +538,10 @@ function updateGate(e: Enemy, dt: number, w: SimWorld): void {
     return;
   }
   const d = Math.hypot(e.inX - e.x, e.inZ - e.z);
-  if (d > 0.7) follow(e, e.inX, e.inZ, e.speed, dt, w);
+  const span = Math.hypot(e.inX - e.outX, e.inZ - e.outZ) || 1;
+  const along = ((e.x - e.outX) * (e.inX - e.outX) + (e.z - e.outZ) * (e.inZ - e.outZ)) / span;
+  if (d > 0.7 && along < span * 0.72) steer(e, e.inX - e.x, e.inZ - e.z, e.speed, dt, w.gapColliders, false);
+  else if (d > 0.7) follow(e, e.inX, e.inZ, e.speed, dt, w);
   else {
     e.state = "chase";
     e.gateId = -1;
