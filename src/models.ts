@@ -94,11 +94,11 @@ export function surfaceMaterial(
   return new THREE.MeshStandardMaterial({
     map,
     normalMap: normal,
-    roughnessMap: rough,
+    roughnessMap: kind === "sand" ? null : rough,
     color,
-    roughness: 1,
+    roughness: kind === "sand" ? 0.97 : 0.88,
     metalness: 0,
-    envMapIntensity: 0.12,
+    envMapIntensity: kind === "sand" ? 0.04 : 0.15,
   });
 }
 
@@ -129,6 +129,13 @@ export function dressMap(id: string, group: THREE.Group): void {
     add("rock", -12, 6, 0.85);
     add("crate", 3.4, -1.2, 0.72, 0.3);
     add("crate", -6.4, 2.4, 0.62, 1.1);
+    add("rock", -2.2, -4.5, 0.55, 0.8);
+    const boardMat = new THREE.MeshStandardMaterial({ color: 0xf4f7fb, roughness: 0.45 });
+    const board = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.08, 1.5), boardMat);
+    board.position.set(7.2, 0.35, 5.4);
+    board.rotation.z = 0.4;
+    board.rotation.y = 0.6;
+    group.add(board);
     const wood = surfaceMaterial("wood", 3, 1, 0xc49a62);
     if (wood) {
       const shack = new THREE.Mesh(new THREE.BoxGeometry(6.2, 2.4, 0.08), wood);
@@ -155,6 +162,23 @@ export function dressMap(id: string, group: THREE.Group): void {
       span(false, [-14, 18], -26, 20, 31.3);
     }
   } else if (id === "swamp") {
+    const reedMat = new THREE.MeshStandardMaterial({ color: 0x3d6a3a, roughness: 0.8 });
+    for (const [x, z] of [
+      [3.2, 4],
+      [4.1, 6.5],
+      [-3.4, -5],
+      [-4.2, 7],
+      [7, -3],
+      [-7.5, 2.5],
+      [5.5, -8],
+    ] as const) {
+      for (let i = 0; i < 4; i++) {
+        const reed = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 1.1, 4), reedMat);
+        reed.position.set(x + i * 0.18, 0.55, z + (i % 2) * 0.16);
+        reed.rotation.z = (i - 1.5) * 0.08;
+        group.add(reed);
+      }
+    }
     add("dead", 8, -6, 5.2, 0.4);
     add("dead", -10, 8, 4.6, 1.7);
     add("dead", 14, 4, 4.2);
@@ -174,11 +198,14 @@ export function dressMap(id: string, group: THREE.Group): void {
       counter.position.set(-6, 0.52, 2);
       group.add(counter);
     }
-    const floor = surfaceMaterial("wood", 6, 6, 0x100c16);
+    const floor = surfaceMaterial("wood", 6, 6, 0x161018);
     if (floor) {
+      floor.roughness = 1;
+      floor.roughnessMap = null;
+      floor.envMapIntensity = 0;
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(36, 28), floor);
       mesh.rotation.x = -Math.PI / 2;
-      mesh.position.y = 0.08;
+      mesh.position.y = 0.06;
       group.add(mesh);
     }
   }
@@ -208,19 +235,103 @@ export interface SkinnedEnemy {
   actions: Record<string, THREE.AnimationAction>;
 }
 
+const FUR: Record<EnemyKind, Record<string, number>> = {
+  fox: { main: 0xf27d22, main_light: 0xffe6cf, grey: 0xd08a45, black: 0x2a1c14, eyes: 0x1a120c },
+  bear: { main: 0x8d5a34, muzzle: 0xf0d2b0, hooves: 0x3a2418, main_light: 0xc4956a, horns: 0x6b5344, eye_white: 0xfff8ee, eye_black: 0x1a120c },
+  thrower: { main: 0x9aa0aa, main_light: 0xf2f3f6, eyes_black: 0x111111, nose: 0x1c1c22 },
+  cat: { material: 0x6a5c78, "material.001": 0xf4f1f6, "material.003": 0xf7f4f8, "material.006": 0x3a3344, "material.002": 0x1a120c },
+  chud: { main: 0xe7b48a, muzzle: 0xffe0c4, hooves: 0x6a4030, main_light: 0xf0c8a4, horns: 0x5c4034, eye_white: 0xfff8ee, eye_black: 0x1a120c },
+  nyx: { main: 0x2a2438, main_light: 0x4a4060, eyes_black: 0xb388ff, nose: 0x1a1424 },
+};
+
+function furTint(kind: EnemyKind, name: string): number | undefined {
+  const table = FUR[kind];
+  const key = name.toLowerCase();
+  if (table[key]) return table[key];
+  if (key.includes("eye") && key.includes("white")) return table.eye_white;
+  if (key.includes("eye")) return table.eyes ?? table.eyes_black ?? table.eye_black;
+  if (key.includes("muzzle")) return table.muzzle ?? table.main_light;
+  if (key.includes("hoof") || key.includes("horn")) return table.hooves ?? table.horns;
+  if (key.includes("light")) return table.main_light;
+  if (key.includes("grey") || key.includes("gray")) return table.grey;
+  if (key.includes("black") || key.includes("nose")) return table.black ?? table.nose;
+  return table.main;
+}
+
+function cloth(mat: THREE.Material, kind: EnemyKind): void {
+  const std = mat as THREE.MeshStandardMaterial;
+  if (!std.isMeshStandardMaterial || !std.color) return;
+  std.metalness = 0;
+  std.roughness = 0.78;
+  std.envMapIntensity = 0.22;
+  const tint = furTint(kind, std.name || "");
+  if (tint) std.color.setHex(tint);
+  if (kind === "nyx" && (std.name || "").toLowerCase().includes("eye")) {
+    std.emissive.setHex(0xb388ff);
+    std.emissiveIntensity = 0.9;
+  }
+}
+
+function wear(kind: EnemyKind, object: THREE.Object3D): void {
+  const head = object.getObjectByName("Head") ?? object.getObjectByName("Neck3") ?? object.getObjectByName("Neck2");
+  if (!head) return;
+  head.updateWorldMatrix(true, false);
+  const scale = new THREE.Vector3();
+  head.getWorldScale(scale);
+  const unit = 0.16 / (scale.x || 1);
+  const bit = (color: number, x: number, y: number, z: number, sx: number, sy: number, sz: number) => {
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.02 }),
+    );
+    mesh.scale.set(sx * unit, sy * unit, sz * unit);
+    mesh.position.set(x * unit, y * unit, z * unit);
+    mesh.castShadow = true;
+    head.add(mesh);
+  };
+  if (kind === "fox") bit(0xc4452d, 0, -0.35, 0.15, 1.3, 0.28, 1.2);
+  else if (kind === "bear") bit(0x5c3a24, 0, -0.45, 0.1, 1.5, 0.32, 1.4);
+  else if (kind === "thrower") {
+    bit(0x1c1e24, 0, 0.05, 0.55, 1.15, 0.28, 0.2);
+    bit(0x3a6b3a, 0, -0.4, 0.2, 1.2, 0.22, 1.1);
+  } else if (kind === "cat") bit(0xff8fab, 0, -0.25, 0.35, 0.9, 0.18, 0.9);
+  else if (kind === "chud") {
+    bit(0x3a2a22, 0, 0.85, 0.05, 1.35, 0.45, 1.35);
+    bit(0x3a2a22, 0, 0.62, 0.35, 1.7, 0.08, 1.15);
+    bit(0x6a4030, 0, -0.15, 0.45, 0.9, 0.55, 0.35);
+  } else bit(0x241830, 0, -0.2, 0.2, 1.25, 0.2, 1.15);
+}
+
 export function takeEnemyModel(kind: EnemyKind, height: number): SkinnedEnemy | null {
   const gltf = cache.get(MODEL[kind]);
   if (!gltf) return null;
   const object = cloneSkinned(gltf.scene);
   fitHeight(object, height);
+  if (kind === "chud") {
+    const s = object.scale.x || 1;
+    const belly = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 14, 10),
+      new THREE.MeshStandardMaterial({ color: 0xf0c49a, roughness: 0.72, metalness: 0 }),
+    );
+    belly.scale.set(0.95 / s, 0.72 / s, 0.82 / s);
+    belly.position.set(0, 1.15 / s, 0.28 / s);
+    belly.castShadow = true;
+    object.add(belly);
+  }
   object.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
     mesh.castShadow = true;
-    mesh.frustumCulled = true;
-    mesh.material = Array.isArray(mesh.material) ? mesh.material.map((m) => m.clone()) : mesh.material.clone();
     mesh.frustumCulled = false;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const cloned = mats.map((m) => {
+      const next = m.clone();
+      cloth(next, kind);
+      return next;
+    });
+    mesh.material = Array.isArray(mesh.material) ? cloned : cloned[0];
   });
+  wear(kind, object);
   const mixer = new THREE.AnimationMixer(object);
   const actions: Record<string, THREE.AnimationAction> = {};
   for (const clip of gltf.animations) {
@@ -254,9 +365,11 @@ export function takeFolkModel(_id: FolkId, colors: { shirt: number; pants: numbe
               : name.includes("skin")
                 ? colors.skin
                 : 0;
-      if (!tint) continue;
       const next = std.clone();
-      next.color = new THREE.Color(tint);
+      next.metalness = 0;
+      next.roughness = 0.7;
+      next.envMapIntensity = 0.2;
+      if (tint) next.color = new THREE.Color(tint);
       mesh.material = next;
     }
   });

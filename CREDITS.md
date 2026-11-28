@@ -18,6 +18,7 @@ CC0 models and textures, downloaded into `public/assets` and loaded at runtime (
   - Modular Men: Farmer, recolored per teammate (flannel, jeans, hat colors) and posed on the skeleton.
   - Survival Kit: Pistol, Revolver, Shotgun viewmodels.
   - Nature / Simple Nature / Platformer: palm, dead birch, rock, bush, crate.
-- ambientCG, CC0: Ground037 sand/dirt (color, normal, roughness) and Wood049 planks, resized to 512 JPG.
+- ambientCG, CC0: Wood049 planks, resized to 512 JPG.
+- Poly Haven, CC0: aerial beach sand (`aerial_beach_01`), resized to 512 JPG. Roughness is forced high so the sand does not specular-blow out.
 
 The animal clips (Walk, Gallop, Attack, Hit, Death) play through Three.js AnimationMixer. Teammate walk cycles swing the farmer skeleton. Barricade boards, shack walls, swamp ground, and the club floor use the PBR maps. Tone mapping is ACES Filmic with a low exposure so the sand stays sand. One shadow-casting sun per map. If a file fails to load, the older procedural mesh is still there as a fallback.

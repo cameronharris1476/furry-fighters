@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { takeFolkModel } from "./models";
+import { playClip, takeFolkModel, takeGunModel } from "./models";
 
 export type FolkId = "dale" | "rusty" | "boone" | "wyatt";
 
@@ -93,8 +93,14 @@ export function buildFolk(id: FolkId, name?: string): FolkRig {
   const model = takeFolkModel(id, look);
   if (model) {
     bob.add(model);
-    const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 5), new THREE.MeshBasicMaterial({ color: 0xfff1b0 }));
-    muzzle.position.set(0.28, 1.15, 0.45);
+    const gun = takeGunModel("sidearm");
+    if (gun) {
+      gun.position.set(0.16, 1.02, 0.22);
+      gun.rotation.set(0.15, 0.5, 0.1);
+      bob.add(gun);
+    }
+    const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 5), new THREE.MeshBasicMaterial({ color: 0xfff1b0 }));
+    muzzle.position.set(0.2, 1.08, 0.48);
     muzzle.visible = false;
     bob.add(muzzle);
     if (name) bob.add(nameTag(name, look.tag));
@@ -168,6 +174,18 @@ export function buildFolk(id: FolkId, name?: string): FolkRig {
 
 export function poseFolk(rig: FolkRig, time: number, opts: { moving: boolean; airborne: boolean; down: boolean; firing?: boolean }): void {
   rig.muzzle.visible = !!opts.firing && !opts.down;
+  const mixer = rig.torso.userData.mixer as THREE.AnimationMixer | undefined;
+  const actions = rig.torso.userData.actions as Record<string, THREE.AnimationAction> | undefined;
+  if (mixer && actions) {
+    const key = opts.down ? "Death" : opts.moving ? "Walk" : "Idle";
+    playClip(actions, key, key === "Death");
+    const prev = (rig.group.userData.t as number) ?? time;
+    mixer.update(Math.min(0.05, Math.max(0, time - prev)));
+    rig.group.userData.t = time;
+    rig.bob.rotation.x = 0;
+    rig.bob.position.y = opts.down ? 0.05 : 0;
+    return;
+  }
   if (rig.bones) {
     if (opts.down) {
       rig.bob.position.y = 0.15;
@@ -183,8 +201,8 @@ export function poseFolk(rig: FolkRig, time: number, opts: { moving: boolean; ai
     rig.bob.position.y = opts.moving ? Math.abs(Math.sin(time * 9)) * 0.06 : 0;
     swingBone(rig.bones.legL, swing * 0.35);
     swingBone(rig.bones.legR, -swing * 0.35);
-    swingBone(rig.bones.armL, -0.8);
-    swingBone(rig.bones.armR, 0.8);
+    swingBone(rig.bones.armL, -1.5 + swing * 0.4);
+    swingBone(rig.bones.armR, -1.5 - swing * 0.4);
     swingBone(rig.bones.head, -swing * 0.08);
     return;
   }

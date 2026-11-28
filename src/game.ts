@@ -1639,6 +1639,7 @@ export class Game {
   }
 
   private buildDiorama(): void {
+    this.view?.root.removeFromParent();
     this.scene.background = new THREE.Color(0x241430);
     this.scene.fog = new THREE.Fog(0x241430, 8, 22);
     const g = new THREE.Group();

@@ -231,9 +231,6 @@ export class Input {
     hold("btn-next", () => {
       this.edges.next = true;
     });
-    hold("btn-mute", () => {
-      this.edges.mute = true;
-    });
     document.querySelectorAll<HTMLButtonElement>("[data-ability]").forEach((btn) => {
       btn.addEventListener("pointerdown", (e) => {
         e.preventDefault();

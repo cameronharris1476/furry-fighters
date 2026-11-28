@@ -65,6 +65,29 @@ function solid(d: Draft, color: number, x: number, z: number, w: number, depth: 
   d.colliders.push({ type: "aabb", minX: x - w / 2, maxX: x + w / 2, minY: 0, maxY: h, minZ: z - depth / 2, maxZ: z + depth / 2 });
 }
 
+function timber(d: Draft, x: number, z: number, w: number, depth: number, h: number, y = 0): void {
+  d.colliders.push({ type: "aabb", minX: x - w / 2, maxX: x + w / 2, minY: y, maxY: y + h, minZ: z - depth / 2, maxZ: z + depth / 2 });
+  const mat = surfaceMaterial("wood", Math.max(1, w * 0.45), Math.max(1, h * 0.45), 0xd7b07a) ?? new THREE.MeshStandardMaterial({ color: 0xc48945, roughness: 0.86 });
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, depth), mat);
+  mesh.position.set(x, y + h / 2, z);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  d.group.add(mesh);
+  disposables.push(mesh.geometry);
+}
+
+function deck(d: Draft, x: number, z: number, w: number, depth: number): void {
+  const mat = surfaceMaterial("wood", Math.max(1, w * 0.35), Math.max(1, depth * 0.35), 0x8d6844) ?? new THREE.MeshStandardMaterial({ color: 0x8d6a42, roughness: 1 });
+  mat.roughness = 1;
+  mat.roughnessMap = null;
+  mat.envMapIntensity = 0.05;
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, 0.08, depth), mat);
+  mesh.position.set(x, 0.3, z);
+  mesh.receiveShadow = true;
+  d.group.add(mesh);
+  disposables.push(mesh.geometry);
+}
+
 let windowSerial = 0;
 
 function wallRunX(d: Draft, color: number, z: number, x0: number, x1: number, thick: number, height: number, gaps: number[], gapW: number): void {
@@ -131,7 +154,7 @@ function skyDome(top: number, bottom: number): THREE.Mesh {
 function groundSheet(color: number, accent: number, w: number, d: number, y: number): THREE.Mesh {
   const pbr =
     color === 0xe6c78a
-      ? surfaceMaterial("sand", w / 8, d / 8, 0xa07a48)
+      ? surfaceMaterial("sand", w / 7, d / 7, 0xfff4e4)
       : color === 0x4a5840
         ? surfaceMaterial("sand", w / 10, d / 10, 0x6d7348)
         : surfaceMaterial("wood", w / 6, d / 6, 0x2a2438);
@@ -270,10 +293,13 @@ function waterMaterial(shallow: number, deep: number): THREE.ShaderMaterial {
       uDeep: { value: new THREE.Color(deep) },
     },
     vertexShader: `
+      uniform float uTime;
       out vec2 vUv;
       void main() {
         vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec3 p = position;
+        p.z += sin(position.x * 0.45 + uTime * 1.3) * 0.22 + sin(position.y * 0.62 - uTime * 0.9) * 0.14;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
       }
     `,
     fragmentShader: `
@@ -307,10 +333,10 @@ function beach(): MapRuntime {
   solid(d, 0xc9a56a, -35.2, -3, 0.8, 56, 2.6);
   solid(d, 0xc9a56a, 35.2, -3, 0.8, 56, 2.6);
   solid(d, 0xecd7a4, 0, 24.2, 66, 0.8, 0.7);
-  solid(d, 0xd7b56a, 5, 3.4, 5.2, 0.45, 1.15);
-  solid(d, 0xd7b56a, 8.4, 0.6, 0.45, 4.2, 1.15);
-  solid(d, 0xc9a56a, 5, -2.1, 5.2, 0.45, 1.05);
-  solid(d, 0xc9a56a, 1.6, 0.6, 0.45, 4.2, 1.05);
+  timber(d, 5, 3.4, 5.2, 0.45, 1.15);
+  timber(d, 8.4, 0.6, 0.45, 4.2, 1.15);
+  timber(d, 5, -2.1, 5.2, 0.45, 1.05);
+  timber(d, 1.6, 0.6, 0.45, 4.2, 1.05);
   solid(d, 0x9a8f88, -14, -6, 1.6, 1.6, 0.9);
   solid(d, 0x8d9398, 0, 8.5, 2.4, 0.7, 1.2);
   solid(d, 0xb98143, -6, -8, 1.3, 1.3, 0.85);
@@ -326,15 +352,21 @@ function beach(): MapRuntime {
     makeWindow(32, 18, 33.7, 18, 30, 18, "z", gapW),
   ];
 
-  const wood = 0xc48945;
-  const dark = 0x8d5a32;
-  solid(d, dark, -8, -1.7, 6.4, 0.28, 2.55);
-  solid(d, dark, -11.15, 1, 0.28, 5.5, 2.55);
-  solid(d, dark, -4.85, 1, 0.28, 5.5, 2.55);
-  solid(d, wood, -10.05, 3.6, 2.15, 0.28, 2.55);
-  solid(d, wood, -5.95, 3.6, 2.15, 0.28, 2.55);
-  addBox(d, 0xd4533a, -8, 2.72, 1, 6.8, 0.22, 6);
-  addBox(d, 0xf2efe6, -11.2, 1.4, 1, 0.08, 0.7, 1.1);
+  timber(d, -8, -1.7, 6.4, 0.22, 2.4);
+  timber(d, -11.15, 1, 0.22, 5.5, 2.4);
+  timber(d, -4.85, 1, 0.22, 5.5, 2.4);
+  timber(d, -10.05, 3.6, 2.15, 0.22, 2.4);
+  timber(d, -5.95, 3.6, 2.15, 0.22, 2.4);
+  timber(d, -8, 1, 6.6, 5.6, 0.16, 2.45);
+  timber(d, -8, 0.2, 2.4, 1.3, 0.12, 0.02);
+  timber(d, -9.4, 0.2, 0.16, 0.16, 0.9);
+  timber(d, -6.6, 0.2, 0.16, 0.16, 0.9);
+  const roofMat = surfaceMaterial("wood", 2, 2, 0x8d3a28) ?? new THREE.MeshStandardMaterial({ color: 0xd4533a, roughness: 0.8 });
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.16, 6.2), roofMat);
+  roof.position.set(-8, 2.7, 1);
+  roof.castShadow = true;
+  d.group.add(roof);
+  disposables.push(roof.geometry);
 
   palm(d, 6, 9, 3.6);
   palm(d, 13, 3, 3.1);
@@ -369,8 +401,8 @@ function beach(): MapRuntime {
 
   finish(d);
   d.group.add(skyDome(0x7ec8ff, 0xf6d7a4));
-  const hemi = new THREE.HemisphereLight(0xfff4dc, 0xc4a36e, 0.48);
-  const sun = new THREE.DirectionalLight(0xfff7ea, 0.62);
+  const hemi = new THREE.HemisphereLight(0xfff4dc, 0xc4a36e, 0.72);
+  const sun = new THREE.DirectionalLight(0xfff7ea, 0.82);
   sun.position.set(22, 30, 10);
   d.group.add(hemi, sun);
   return {
@@ -406,6 +438,12 @@ function swamp(): MapRuntime {
   const plank = (x: number, z: number, w: number, depth: number) => addBox(d, pier, x, 0.16, z, w, 0.22, depth);
   plank(0, 0, 4.2, 52);
   plank(0, 0, 52, 4.2);
+  deck(d, 0, 0, 4, 52);
+  deck(d, 0, 0, 52, 4);
+  deck(d, 0, 16, 40, 3.2);
+  deck(d, 0, -16, 40, 3.2);
+  deck(d, 16, 0, 3.2, 30);
+  deck(d, -16, 0, 3.2, 30);
   plank(11, 10.5, 6.5, 5.5);
   plank(-11.2, -10, 6.2, 5.2);
   plank(-20, 8, 4.2, 18);
@@ -527,7 +565,7 @@ function swamp(): MapRuntime {
       waterMat.uniforms.uTime.value = t;
     },
     background: 0x24362c,
-    fog: new THREE.FogExp2(0x2c4036, 0.02),
+    fog: new THREE.FogExp2(0x1a2820, 0.028),
   };
 }
 
@@ -612,15 +650,15 @@ function club(reducedMotion: boolean): MapRuntime {
         vec3 a = vec3(1.0, 0.18, 0.55);
         vec3 b = vec3(0.15, 0.85, 1.0);
         vec3 c = vec3(0.65, 1.0, 0.25);
-        vec3 col = n > 0.35 ? a : n > -0.25 ? b : c;
-        outColor = vec4(col * 0.12, 1.0);
+        vec3 col = n > 0.35 ? vec3(0.42, 0.05, 0.2) : n > -0.25 ? vec3(0.04, 0.22, 0.38) : vec3(0.12, 0.22, 0.06);
+        outColor = vec4(col, 1.0);
       }
     `,
   });
   disposables.push(floorMat);
   const dance = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), floorMat);
   dance.rotation.x = -Math.PI / 2;
-  dance.position.y = -3;
+  dance.position.y = 0.12;
   d.group.add(dance);
   disposables.push(dance.geometry);
 
@@ -634,8 +672,8 @@ function club(reducedMotion: boolean): MapRuntime {
 
   finish(d);
   d.group.add(skyDome(0x2a1848, 0x07060e));
-  const hemi = new THREE.HemisphereLight(0x8a4aaa, 0x1a1020, 0.35);
-  const dim = new THREE.DirectionalLight(0xb0b8ff, 0.18);
+  const hemi = new THREE.HemisphereLight(0xb48ad0, 0x241428, 0.85);
+  const dim = new THREE.DirectionalLight(0xc8c4ff, 0.35);
   dim.position.set(4, 10, -6);
   const pink = new THREE.PointLight(0xff2bd6, 1.2, 14, 2);
   pink.position.set(-6, 2.4, -4);
@@ -645,10 +683,10 @@ function club(reducedMotion: boolean): MapRuntime {
   amber.position.set(12.2, 2, -11.2);
   const strobe = new THREE.PointLight(0xffffff, 0, 16, 2);
   strobe.position.set(0, 3.6, 0);
-  const sweepA = new THREE.SpotLight(0xff4fa3, 0.35, 24, Math.PI / 6, 0.45, 1);
+  const sweepA = new THREE.SpotLight(0xff4fa3, 4, 18, 0.6, 0.6, 1);
   sweepA.position.set(-4, 4.4, -2);
   sweepA.target.position.set(0, 0, 0);
-  const sweepB = new THREE.SpotLight(0x3de7ff, 0.3, 24, Math.PI / 6, 0.45, 1);
+  const sweepB = new THREE.SpotLight(0x3de7ff, 3, 18, 0.6, 0.6, 1);
   sweepB.position.set(4, 4.4, 2);
   sweepB.target.position.set(0, 0, 2);
   d.group.add(hemi, dim, pink, cyan, amber, strobe, sweepA, sweepA.target, sweepB, sweepB.target);
@@ -675,7 +713,7 @@ function club(reducedMotion: boolean): MapRuntime {
       floorMat.uniforms.uTime.value = reducedMotion ? 0 : t;
       if (!reducedMotion) {
         const pulse = Math.sin(t * 8);
-        strobe.intensity = pulse > 0.82 ? 0.4 : 0;
+        strobe.intensity = 0;
         pink.intensity = 1.1 + Math.sin(t * 2.1) * 0.25;
         cyan.intensity = 0.9 + Math.sin(t * 1.7 + 1) * 0.2;
         const a = t * 0.7;
