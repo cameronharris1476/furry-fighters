@@ -3008,9 +3008,9 @@ export class Game {
       rig.group.userData.wasDown = p.down;
       rig.group.userData.rise = rise;
       const lie = p.down ? 1 : rise / 0.7;
-      rig.group.position.set(p.x, lie * 0.35, p.z);
-      rig.group.rotation.y = p.yaw;
-      rig.group.rotation.z = lie * (Math.PI / 2);
+      rig.group.rotation.order = "YXZ";
+      rig.group.rotation.set(0, p.yaw, lie * (Math.PI / 2));
+      rig.group.position.set(p.x, lie > 0 ? 0.55 : 0, p.z);
       poseFolk(rig, this.time, {
         moving: this.time < Number(rig.group.userData.movingUntil ?? 0) && !p.down && !p.revive,
         airborne: p.y > 0.35 && !p.down,
@@ -3420,10 +3420,10 @@ export class Game {
           name: "Cam",
           color: 0x7dff6a,
           folk: "rusty",
-          x: game.player.x + 0.35,
+          x: game.player.x + -Math.sin(game.player.yaw) * 1.7,
           y: 0,
-          z: game.player.z + 1.15,
-          yaw: Math.PI,
+          z: game.player.z + -Math.cos(game.player.yaw) * 1.7,
+          yaw: game.player.yaw + Math.PI,
           pitch: 0,
           hp: 0,
           maxHp: 100,

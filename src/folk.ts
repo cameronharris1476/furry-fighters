@@ -183,6 +183,15 @@ export function poseFolk(rig: FolkRig, time: number, opts: { moving: boolean; ai
     rig.armR.rotation.z = -0.3;
     return;
   }
+  if (opts.down) {
+    rig.bob.rotation.set(0, 0, 0);
+    rig.bob.position.y = 0;
+    rig.hipL.rotation.x = 0.15;
+    rig.hipR.rotation.x = -0.1;
+    rig.armL.rotation.x = -0.4;
+    rig.armR.rotation.x = 0.2;
+    return;
+  }
   const mixer = rig.torso.userData.mixer as THREE.AnimationMixer | undefined;
   const actions = rig.torso.userData.actions as Record<string, THREE.AnimationAction> | undefined;
   if (mixer && actions) {

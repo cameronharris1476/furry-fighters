@@ -19,7 +19,7 @@ function bag(): Bag {
   return { geos: [], mats: [] };
 }
 
-function addBox(root: THREE.Object3D, owned: Bag, color: number, w: number, h: number, d: number, x: number, y: number, z: number, rough = 0.58): void {
+function addBox(root: THREE.Object3D, owned: Bag, color: number, w: number, h: number, d: number, x: number, y: number, z: number, rough = 0.58): THREE.Mesh {
   const material = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0.06 });
   const geo = new THREE.BoxGeometry(w, h, d);
   owned.mats.push(material);
@@ -28,6 +28,7 @@ function addBox(root: THREE.Object3D, owned: Bag, color: number, w: number, h: n
   mesh.position.set(x, y, z);
   mesh.frustumCulled = false;
   root.add(mesh);
+  return mesh;
 }
 
 function addBarrel(root: THREE.Object3D, owned: Bag, color: number, radius: number, length: number, x: number, y: number, z: number): void {
@@ -69,15 +70,15 @@ function mountGlb(root: THREE.Object3D, model: THREE.Object3D): THREE.Vector3 {
 }
 
 function buildSmg(root: THREE.Object3D, owned: Bag): THREE.Vector3 {
-  addBox(root, owned, 0x2a3238, 0.058, 0.072, 0.16, 0, 0.02, -0.02);
-  addBox(root, owned, 0x3c4650, 0.05, 0.04, 0.09, 0, 0.02, -0.1);
-  addBarrel(root, owned, 0x1a2026, 0.014, 0.12, 0, 0.04, -0.17);
-  addBarrel(root, owned, 0x101418, 0.02, 0.028, 0, 0.04, -0.24);
-  addBox(root, owned, 0x14181c, 0.028, 0.13, 0.042, 0, -0.075, 0.01);
-  addBox(root, owned, 0x242a30, 0.034, 0.09, 0.04, 0, -0.045, 0.07);
-  addBox(root, owned, 0x3a424a, 0.038, 0.05, 0.11, 0, 0.03, 0.13);
-  addBox(root, owned, 0x1c2228, 0.018, 0.012, 0.12, 0, 0.062, -0.04);
-  return new THREE.Vector3(0, 0.04, -0.27);
+  addBox(root, owned, 0x2a3136, 0.078, 0.082, 0.11, 0, 0.03, 0.01);
+  addBarrel(root, owned, 0x1a1e22, 0.018, 0.055, 0, 0.048, -0.075);
+  addBarrel(root, owned, 0x101418, 0.024, 0.018, 0, 0.048, -0.108);
+  addBox(root, owned, 0x101418, 0.034, 0.18, 0.042, 0, -0.1, 0.01);
+  addBox(root, owned, 0x24282e, 0.036, 0.09, 0.042, 0, -0.02, 0.07);
+  addBox(root, owned, 0x3d454c, 0.062, 0.1, 0.018, 0, 0.045, 0.078);
+  addBox(root, owned, 0x3d454c, 0.02, 0.018, 0.05, 0, 0.08, 0.05);
+  addBox(root, owned, 0x1c2228, 0.022, 0.012, 0.07, 0, 0.078, -0.01);
+  return new THREE.Vector3(0, 0.048, -0.122);
 }
 
 function buildRifle(root: THREE.Object3D, owned: Bag): THREE.Vector3 {
@@ -93,6 +94,16 @@ function buildRifle(root: THREE.Object3D, owned: Bag): THREE.Vector3 {
   return new THREE.Vector3(0, 0.034, -0.45);
 }
 
+function buildShotgun(root: THREE.Object3D, owned: Bag): THREE.Vector3 {
+  addBox(root, owned, 0x8a5a32, 0.055, 0.1, 0.2, 0, 0.02, 0.18);
+  addBox(root, owned, 0x2a241c, 0.07, 0.075, 0.16, 0, 0.035, 0.02);
+  addBarrel(root, owned, 0x1c1a18, 0.016, 0.4, 0, 0.05, -0.22);
+  const pump = addBox(root, owned, 0xc4923a, 0.058, 0.05, 0.11, 0, 0.03, -0.08);
+  pump.userData.pump = true;
+  addBox(root, owned, 0x3a2a22, 0.03, 0.045, 0.02, 0, 0.08, 0.04);
+  return new THREE.Vector3(0, 0.05, -0.43);
+}
+
 function buildPistolBoxes(root: THREE.Object3D, owned: Bag): THREE.Vector3 {
   addBox(root, owned, 0x2c2a28, 0.05, 0.11, 0.05, 0, -0.04, 0.04);
   addBox(root, owned, 0xd8d2c6, 0.055, 0.07, 0.16, 0, 0.02, -0.04);
@@ -105,22 +116,20 @@ export function buildGun(id: WeaponId): Viewmodel {
   const owned = bag();
   let muzzle = new THREE.Vector3(0, 0.04, -0.24);
   let hold = new THREE.Vector3(0.28, -0.24, -0.48);
-  const glb = id === "sidearm" || id === "shotgun" ? takeGunModel(id) : null;
+  const glb = id === "sidearm" ? takeGunModel(id) : null;
   if (glb) {
     muzzle = mountGlb(root, glb);
-    hold = id === "shotgun" ? new THREE.Vector3(0.22, -0.22, -0.4) : new THREE.Vector3(0.26, -0.24, -0.46);
+    hold = new THREE.Vector3(0.26, -0.24, -0.46);
   } else if (id === "smg") {
     muzzle = buildSmg(root, owned);
-    hold = new THREE.Vector3(0.24, -0.22, -0.4);
+    hold = new THREE.Vector3(0.2, -0.12, -0.38);
+    root.rotation.y = -0.4;
   } else if (id === "rifle") {
     muzzle = buildRifle(root, owned);
-    hold = new THREE.Vector3(0.2, -0.2, -0.36);
+    hold = new THREE.Vector3(0.18, -0.18, -0.32);
   } else if (id === "shotgun") {
-    addBox(root, owned, 0x8a5a32, 0.05, 0.07, 0.2, 0, 0, 0.06);
-    addBarrel(root, owned, 0xc4923a, 0.016, 0.34, 0.018, 0.03, -0.14);
-    addBarrel(root, owned, 0xc4923a, 0.016, 0.34, -0.018, 0.03, -0.14);
-    muzzle = new THREE.Vector3(0, 0.03, -0.32);
-    hold = new THREE.Vector3(0.22, -0.22, -0.4);
+    muzzle = buildShotgun(root, owned);
+    hold = new THREE.Vector3(0.18, -0.16, -0.22);
   } else {
     muzzle = buildPistolBoxes(root, owned);
   }
@@ -148,7 +157,9 @@ export function buildGun(id: WeaponId): Viewmodel {
   pivot.add(shell);
   const flash = flashAt(pivot, owned, muzzle);
   root.position.copy(hold);
+  if (id !== "smg") root.rotation.y = 0;
   const pose = (fraction: number, shotgun: boolean) => {
+    const pump = pivot.children.find((child) => child.userData.pump) as THREE.Mesh | undefined;
     if (fraction <= 0.001) {
       pivot.rotation.set(0, 0, 0);
       pivot.position.set(0, 0, 0);
@@ -156,19 +167,21 @@ export function buildGun(id: WeaponId): Viewmodel {
       mag.position.copy(magHome);
       mag.rotation.set(0, 0, 0);
       shell.visible = false;
+      if (pump) pump.position.z = -0.08;
       return;
     }
     const u = 1 - fraction;
     if (shotgun) {
       const phase = (u * 4) % 1;
-      pivot.rotation.set(-0.45 - Math.sin(phase * Math.PI) * 0.2, 0.15, 0);
-      pivot.position.set(0, -0.02, 0.04);
+      pivot.rotation.set(-0.2, 0.05, 0);
+      pivot.position.set(0, -0.01, 0.02);
       mag.visible = false;
-      shell.visible = phase < 0.72;
-      shell.position.set(0.02, 0.06, -0.04 - (1 - phase) * 0.2);
-      shell.rotation.x = phase * 1.4;
+      shell.visible = phase > 0.35 && phase < 0.85;
+      shell.position.set(0.03, 0.08, 0.02);
+      if (pump) pump.position.z = -0.08 - Math.sin(phase * Math.PI) * 0.07;
       return;
     }
+    if (pump) pump.position.z = -0.08;
     pivot.rotation.set(Math.sin(u * Math.PI) * 0.7, 0, Math.sin(u * Math.PI) * 0.4);
     pivot.position.set(0, Math.sin(u * Math.PI) * -0.04, 0.03);
     shell.visible = false;
