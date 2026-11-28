@@ -474,13 +474,6 @@ function driveSkinned(e: Enemy, dt: number, moving: boolean): boolean {
     e.clip = key;
   }
   e.skinned.mixer.update(dt);
-  if (e.kind === "chud" && e.alive) {
-    const wobble = Math.sin(e.anim * 2.4) * 0.16;
-    e.skinned.object.rotation.z = wobble;
-    const base = (e.skinned.object.userData.baseY as number | undefined) ?? (e.skinned.object.userData.baseY = e.skinned.object.position.y);
-    e.skinned.object.position.y = base + Math.abs(Math.sin(e.anim * 2.4)) * 0.08;
-    e.anim += dt * 4.5;
-  }
   return true;
 }
 

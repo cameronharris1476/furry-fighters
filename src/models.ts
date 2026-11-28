@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 import type { EnemyKind } from "./balance";
+import { createAnthro } from "./anthro";
 import type { FolkId } from "./folk";
 import type { WeaponId } from "./balance";
 
@@ -44,6 +45,13 @@ export async function preloadModels(onProgress?: (done: number, total: number) =
     }),
   );
   await preloadTextures();
+  for (const kind of ["fox", "bear", "thrower", "cat", "chud", "nyx"] as const) {
+    try {
+      createAnthro(kind);
+    } catch {
+      /* spawn falls back to the CC0 animal */
+    }
+  }
 }
 
 const textures: Record<string, THREE.Texture> = {};
@@ -325,6 +333,13 @@ function wear(kind: EnemyKind, object: THREE.Object3D): void {
 }
 
 export function takeEnemyModel(kind: EnemyKind, height: number): SkinnedEnemy | null {
+  try {
+    const custom = createAnthro(kind);
+    fitHeight(custom.object, height);
+    return custom;
+  } catch {
+    /* generated mesh failed; the CC0 animal remains */
+  }
   const gltf = cache.get(MODEL[kind]);
   if (!gltf) return null;
   const object = cloneSkinned(gltf.scene);
@@ -379,6 +394,16 @@ export function takeEnemyModel(kind: EnemyKind, height: number): SkinnedEnemy | 
 }
 
 export function takeFolkModel(_id: FolkId, colors: { shirt: number; pants: number; skin: number; hat: number }): THREE.Object3D | null {
+  try {
+    const custom = createAnthro("human", colors);
+    fitHeight(custom.object, 1.75);
+    custom.object.userData.mixer = custom.mixer;
+    custom.object.userData.actions = custom.actions;
+    custom.object.userData.folk = _id;
+    return custom.object;
+  } catch {
+    /* farmer glb remains */
+  }
   const gltf = cache.get(MODEL.folk);
   if (!gltf) return null;
   const object = cloneSkinned(gltf.scene);
@@ -454,7 +479,7 @@ export function takeProp(name: keyof typeof MODEL, height: number): THREE.Object
 
 const CLIP: Record<string, string[]> = {
   Death: ["Death"],
-  Hit: ["Idle_HitReact_Left", "Idle_HitReact_Right"],
+  Hit: ["Hit", "Idle_HitReact_Left", "Idle_HitReact_Right"],
   Attack: ["Attack"],
   Gallop: ["Gallop", "Run"],
   Walk: ["Walk", "Walking"],
