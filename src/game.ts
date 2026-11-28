@@ -202,7 +202,10 @@ export class Game {
   private hostDown = false;
   private currentThreat = { id: "host", x: 0, y: 0, z: 0 };
   private reviveHeld = false;
-  private lastPlayers: { id: string; name: string; color: number; folk: FolkId; x: number; y: number; z: number; yaw: number; down: boolean; hp: number; maxHp: number }[] = [];
+  private localRevive = 0;
+  private bleeds = new Map<string, number>();
+  private revPct = new Map<string, number>();
+  private lastPlayers: { id: string; name: string; color: number; folk: FolkId; x: number; y: number; z: number; yaw: number; down: boolean; hp: number; maxHp: number; bleed: number; revPct: number }[] = [];
   private remoteShotAt = new Map<string, number>();
   private remoteShotSeq = new Map<string, number>();
   private fxShots = 0;
@@ -212,7 +215,6 @@ export class Game {
   private bangSeen = new Map<string, number>();
   private nextNid = 1;
   private netSendT = 0;
-  private reviveT = 0;
   private crew = new Map<string, FolkRig>();
   private folkId: FolkId = "dale";
   readonly session = new Session();
@@ -1129,8 +1131,9 @@ export class Game {
     this.hud.hurt();
     if (this.player.hp <= 0) {
       this.player.hp = 0;
-      if (this.session.role === "host" && this.someoneElseUp()) {
+      if (this.session.role === "host" && this.session.remotes.size > 0) {
         this.hostDown = true;
+        this.noteDown("host");
       } else if (this.session.role !== "client") {
         this.gameOver();
       }
@@ -1285,7 +1288,9 @@ export class Game {
       breakLeft: this.between ? Math.max(0, this.breakLeft) : 0,
       autofire: this.autofire,
       repairLabel: this.repairLabel(),
-      reviveLabel: this.reviveLabel(),
+      reviveLabel: this.revivePrompt().label,
+      revivePct: this.revivePrompt().pct,
+      bleedText: this.bleedText(),
       intermission: null,
       slow: this.player.slowT > 0,
     };
@@ -1741,15 +1746,77 @@ export class Game {
     return this.repairArmed ? "Rebuilding…" : "Rebuild +10";
   }
 
-  private reviveLabel(): string {
-    if (this.hostDown) return "";
-    const people = this.session.role === "client" ? this.lastPlayers : [...this.session.remotes.values()];
-    for (const person of people) {
-      if (person.id === this.session.localId) continue;
-      if (!person.down) continue;
-      if (Math.hypot(person.x - this.player.x, person.z - this.player.z) < 2.3) return "Revive";
+  private revivePrompt(): { label: string; pct: number } {
+    if (this.hostDown) return { label: "", pct: 0 };
+    const rows = this.downRows().filter((row) => !row.mine && row.bleed > 0);
+    let best: { row: (typeof rows)[number]; d: number } | null = null;
+    const limit = this.reviveHeld ? 4.4 : 3.6;
+    for (const row of rows) {
+      const d = Math.hypot(row.x - this.player.x, row.z - this.player.z);
+      if (d < limit && (!best || d < best.d)) best = { row, d };
     }
-    return "";
+    if (!best) return { label: "", pct: 0 };
+    const pct = this.reviveHeld ? Math.max(best.row.revPct, this.localRevive) : best.row.revPct;
+    return { label: `Revive ${Math.ceil(best.row.bleed)}s`, pct };
+  }
+
+  private bleedText(): string {
+    const rows = this.downRows();
+    const mine = rows.find((row) => row.mine);
+    if (mine) return `Down ${Math.ceil(mine.bleed)}s`;
+    if (!rows.length) return "";
+    return rows.map((row) => `${row.name} ${Math.ceil(row.bleed)}s`).join("  ·  ");
+  }
+
+  private downRows(): { id: string; name: string; mine: boolean; bleed: number; revPct: number; x: number; z: number }[] {
+    if (this.session.role !== "client") {
+      const rows: { id: string; name: string; mine: boolean; bleed: number; revPct: number; x: number; z: number }[] = [];
+      if (this.hostDown) {
+        rows.push({
+          id: "host",
+          name: "You",
+          mine: true,
+          bleed: this.bleeds.get("host") ?? 30,
+          revPct: this.revPct.get("host") ?? 0,
+          x: this.player.x,
+          z: this.player.z,
+        });
+      }
+      for (const remote of this.session.remotes.values()) {
+        if (!remote.down) continue;
+        rows.push({
+          id: remote.id,
+          name: remote.name,
+          mine: false,
+          bleed: this.bleeds.get(remote.id) ?? remote.bleed ?? 30,
+          revPct: this.revPct.get(remote.id) ?? remote.revPct ?? 0,
+          x: remote.x,
+          z: remote.z,
+        });
+      }
+      return rows;
+    }
+    return this.lastPlayers
+      .filter((p) => p.down)
+      .map((p) => ({
+        id: p.id,
+        name: p.id === this.session.localId ? "You" : p.name,
+        mine: p.id === this.session.localId,
+        bleed: p.bleed ?? 30,
+        revPct: p.revPct ?? 0,
+        x: p.x,
+        z: p.z,
+      }));
+  }
+
+  private noteDown(id: string): void {
+    if (!this.bleeds.has(id)) this.bleeds.set(id, 30);
+  }
+
+  private myBleed(): number {
+    if (!this.hostDown) return 0;
+    if (this.session.role === "host") return this.bleeds.get("host") ?? 30;
+    return this.lastPlayers.find((p) => p.id === this.session.localId)?.bleed ?? 30;
   }
 
   private nearestRepairable(): LiveWindow | null {
@@ -1892,11 +1959,6 @@ export class Game {
     return options[0];
   }
 
-  private someoneElseUp(): boolean {
-    for (const remote of this.session.remotes.values()) if (!remote.down) return true;
-    return false;
-  }
-
   private hurtRemote(id: string, amount: number): void {
     const remote = this.session.remotes.get(id);
     if (!remote || remote.down) return;
@@ -1904,13 +1966,8 @@ export class Game {
     if (remote.hp <= 0) {
       remote.hp = 0;
       remote.down = true;
-      this.maybeWipe();
+      this.noteDown(id);
     }
-  }
-
-  private maybeWipe(): void {
-    if (this.session.role !== "host") return;
-    if (this.hostDown && !this.someoneElseUp()) this.gameOver();
   }
 
   private clientSim(dt: number, edges: { jump: boolean; reload: boolean; dash: boolean; next: boolean; ability: AbilityId | null; slot: number | null }): void {
@@ -1978,6 +2035,7 @@ export class Game {
   private sessionTick(dt: number): void {
     if (this.session.role === "client") this.syncCrew(this.lastPlayers.filter((p) => p.id !== this.session.localId));
     else this.syncCrew([...this.session.remotes.values()]);
+    if (this.phase === "playing" || this.phase === "countdown") this.tickLocalRevive(dt);
     if (this.session.role === "host") {
       this.repairRemotes(dt);
       this.tickRevive(dt);
@@ -2023,8 +2081,14 @@ export class Game {
         revive: this.reviveHeld,
         seen: 0,
         coins: 0,
+        bleed: this.hostDown ? (this.bleeds.get("host") ?? 30) : 0,
+        revPct: this.revPct.get("host") ?? 0,
       },
-      ...this.session.remotes.values(),
+      ...[...this.session.remotes.values()].map((remote) => ({
+        ...remote,
+        bleed: remote.down ? (this.bleeds.get(remote.id) ?? 30) : 0,
+        revPct: this.revPct.get(remote.id) ?? 0,
+      })),
     ];
     return {
       t: "snap",
@@ -2261,36 +2325,77 @@ export class Game {
     }
   }
 
+  private tickLocalRevive(dt: number): void {
+    if (this.reviveHeld && this.revivePrompt().label) this.localRevive = Math.min(1, this.localRevive + dt / 3);
+    else if (!this.reviveHeld) this.localRevive = Math.max(0, this.localRevive - dt * 1.4);
+  }
+
   private tickRevive(dt: number): void {
-    const helpers: { x: number; z: number }[] = [];
-    if (!this.hostDown && this.reviveHeld) helpers.push({ x: this.player.x, z: this.player.z });
+    if (this.phase !== "playing" && this.phase !== "countdown") return;
     const downed: { id: string; x: number; z: number }[] = [];
     if (this.hostDown) downed.push({ id: "host", x: this.player.x, z: this.player.z });
+    const holders: { id: string; x: number; z: number; holding: boolean }[] = [];
+    if (!this.hostDown) holders.push({ id: "host", x: this.player.x, z: this.player.z, holding: this.reviveHeld });
     for (const remote of this.session.remotes.values()) {
       if (remote.down) downed.push({ id: remote.id, x: remote.x, z: remote.z });
-      else if (remote.revive) helpers.push({ x: remote.x, z: remote.z });
+      else holders.push({ id: remote.id, x: remote.x, z: remote.z, holding: remote.revive });
     }
-    let pairing = false;
-    for (const helper of helpers) {
-      for (const target of downed) {
-        if (Math.hypot(helper.x - target.x, helper.z - target.z) < 2.3) pairing = true;
-      }
+    for (const id of downed.map((row) => row.id)) this.noteDown(id);
+    for (const id of [...this.bleeds.keys()]) {
+      if (!downed.some((row) => row.id === id)) this.bleeds.delete(id);
     }
-    if (!pairing) {
-      this.reviveT = 0;
+    let anyoneUp = !this.hostDown;
+    for (const remote of this.session.remotes.values()) if (!remote.down) anyoneUp = true;
+    let anyTime = false;
+    for (const row of downed) {
+      const left = Math.max(0, (this.bleeds.get(row.id) ?? 30) - dt);
+      this.bleeds.set(row.id, left);
+      if (left > 0) anyTime = true;
+    }
+    if (!anyoneUp && downed.length > 0 && !anyTime) {
+      this.gameOver();
       return;
     }
-    this.reviveT += dt;
-    if (this.reviveT < 1.5) return;
-    this.reviveT = 0;
-    if (this.hostDown) {
+    const active = new Set<string>();
+    for (const holder of holders) {
+      if (!holder.holding) continue;
+      let best: { id: string; d: number } | null = null;
+      for (const target of downed) {
+        if ((this.bleeds.get(target.id) ?? 0) <= 0) continue;
+        const d = Math.hypot(holder.x - target.x, holder.z - target.z);
+        if (d < 3.6 && (!best || d < best.d)) best = { id: target.id, d };
+      }
+      if (best) active.add(best.id);
+    }
+    for (const target of downed) {
+      if ((this.bleeds.get(target.id) ?? 0) <= 0) {
+        this.revPct.delete(target.id);
+        continue;
+      }
+      if (!active.has(target.id)) {
+        const cur = this.revPct.get(target.id) ?? 0;
+        this.revPct.set(target.id, Math.max(0, cur - dt * 0.35));
+        continue;
+      }
+      const pct = Math.min(1, (this.revPct.get(target.id) ?? 0) + dt / 3);
+      this.revPct.set(target.id, pct);
+      if (pct >= 1) this.completeRevive(target.id);
+    }
+  }
+
+  private completeRevive(id: string): void {
+    this.revPct.delete(id);
+    this.bleeds.delete(id);
+    if (id === "host") {
       this.hostDown = false;
       this.player.hp = Math.max(50, this.player.maxHp * 0.5);
-    }
-    for (const remote of this.session.remotes.values()) {
-      if (!remote.down) continue;
+    } else {
+      const remote = this.session.remotes.get(id);
+      if (!remote) return;
       remote.down = false;
       remote.hp = Math.max(50, remote.maxHp * 0.5);
+      remote.bleed = 0;
+      remote.revPct = 0;
     }
     this.audio.wave();
   }
@@ -2349,7 +2454,21 @@ export class Game {
   }
 
   setReviveHeld(on: boolean): void {
+    const changed = this.reviveHeld !== on;
     this.reviveHeld = on;
+    if (!on) this.localRevive = 0;
+    if (changed && this.session.role === "client" && this.phase !== "menu" && this.phase !== "gameover") {
+      this.session.sendMove({
+        x: this.player.x,
+        y: this.player.y,
+        z: this.player.z,
+        yaw: this.player.yaw,
+        pitch: this.player.pitch,
+        repair: this.repairArmed,
+        revive: this.reviveHeld,
+        folk: this.folkId,
+      });
+    }
   }
 
   coopView(): { open: boolean; title: string; status: string; link: string; peers: string[] } {
@@ -2556,6 +2675,8 @@ export class Game {
       left: this.queue.length + this.enemies.filter((e) => e.alive).length,
       hp: this.player.hp,
       maxHp: this.player.maxHp,
+      down: this.hostDown,
+      bleed: this.myBleed(),
       weapons: WEAPON_ORDER.filter((id) => this.build.guns[id].owned),
       abilities: { ...this.build.abilities },
       bosses: boss,
@@ -2673,7 +2794,23 @@ export class Game {
         socket: game.session.socketOpen(),
         localId: game.session.localId,
         purse: [...game.session.remotes.values()].map((r) => ({ id: r.id, coins: r.coins })),
+        places: [...game.session.remotes.values()].map((r) => ({ id: r.id, x: r.x, z: r.z, down: r.down, hp: r.hp })),
       }),
+      debugDown: (who: "host" | "guest") => {
+        if (game.session.role !== "host") return "";
+        if (who === "host") {
+          game.hostDown = true;
+          game.player.hp = 0;
+          game.noteDown("host");
+          return "host";
+        }
+        const remote = [...game.session.remotes.values()][0];
+        if (!remote) return "";
+        remote.hp = 0;
+        remote.down = true;
+        game.noteDown(remote.id);
+        return remote.id;
+      },
       armRepair: () => game.armRepair(),
       saveNow: () => game.saveRun(),
       continueRun: () => game.continueRun(),

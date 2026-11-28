@@ -268,8 +268,8 @@ export function moveSpeed(build: BuildState): number {
   return 6.4 * (1 + Math.min(0.85, build.speed));
 }
 
-export function jumpVelocity(build: BuildState): number {
-  return 7.5 * Math.sqrt(1 + Math.min(0.9, build.jump));
+export function jumpVelocity(_build: BuildState): number {
+  return 7.5;
 }
 
 export type RewardEffect =
@@ -310,7 +310,6 @@ export const REWARDS: RewardTemplate[] = [
   { id: "vitamins", name: "Gummy Vitamins", rarity: "common", blurb: "+20 max HP", effect: { type: "hp", amount: 20 } },
   { id: "soles", name: "Squeaky Soles", rarity: "common", blurb: "+6% move speed", effect: { type: "speed", amount: 0.06 } },
   { id: "juice", name: "Juice Box", rarity: "common", blurb: "+0.6 regen", effect: { type: "regen", amount: 0.6 } },
-  { id: "springs", name: "Pocket Springs", rarity: "common", blurb: "+12% jump", effect: { type: "jump", amount: 0.12 } },
   { id: "hot-barrel", name: "Hot Barrel", rarity: "common", blurb: "+12% sidearm damage", effect: { type: "dmg", gun: "sidearm", amount: 0.12 } },
   { id: "quick-mag", name: "Quick Mag", rarity: "common", blurb: "+25% sidearm mag", effect: { type: "mag", gun: "sidearm", amount: 0.25 } },
   { id: "oiled-slide", name: "Oiled Slide", rarity: "common", blurb: "Sidearm reloads faster", effect: { type: "reload", gun: "sidearm", amount: 0.12 } },
@@ -319,7 +318,6 @@ export const REWARDS: RewardTemplate[] = [
   { id: "onesie", name: "Kevlar Onesie", rarity: "rare", blurb: "+40 max HP", effect: { type: "hp", amount: 40 } },
   { id: "unlock-smg", name: "Spray SMG", rarity: "rare", blurb: "Unlock the Spray", effect: { type: "unlock", gun: "smg" } },
   { id: "unlock-shotgun", name: "Scattergun", rarity: "rare", blurb: "Unlock the Scatter", effect: { type: "unlock", gun: "shotgun" } },
-  { id: "bunnies", name: "Bunny Joints", rarity: "rare", blurb: "+20% jump", effect: { type: "jump", amount: 0.2 } },
   { id: "spikes", name: "Track Spikes", rarity: "rare", blurb: "+8% move speed", effect: { type: "speed", amount: 0.08 } },
   { id: "spray-oil", name: "Spray Oil", rarity: "rare", blurb: "+12% SMG fire rate", effect: { type: "rpm", gun: "smg", amount: 0.12 } },
   { id: "scatter-shot", name: "Buck Bundle", rarity: "rare", blurb: "+15% scatter damage", effect: { type: "dmg", gun: "shotgun", amount: 0.15 } },
@@ -397,8 +395,8 @@ function applyRewardCore(build: BuildState, reward: RewardTemplate): ApplyResult
       build.regen += e.amount;
       return { detail: `${reward.name}: regen +${e.amount.toFixed(1)}`, hpGain: 0 };
     case "jump":
-      build.jump += e.amount;
-      return { detail: `${reward.name}: jump +${Math.round(e.amount * 100)}%`, hpGain: 0 };
+      build.jump = 0;
+      return { detail: "Jump stays the same", hpGain: 0 };
     case "dmg":
       bumpGun(build, e.gun, "dmg", e.amount);
       return { detail: `${reward.name}: damage +${Math.round(e.amount * 100)}%`, hpGain: 0 };
@@ -506,7 +504,6 @@ export function describeBuild(build: BuildState): string[] {
   lines.push(`Max HP ${Math.round(build.maxHp)}`);
   if (build.speed > 0) lines.push(`Move speed +${Math.round(build.speed * 100)}%`);
   lines.push(`Regen ${build.regen.toFixed(1)} /s`);
-  if (build.jump > 0) lines.push(`Jump +${Math.round(build.jump * 100)}%`);
   if (build.allDmg > 0) lines.push(`All damage +${Math.round(build.allDmg * 100)}%`);
   if (build.allRpm > 0) lines.push(`All fire rate +${Math.round(build.allRpm * 100)}%`);
   if (build.allMag > 0) lines.push(`All magazines +${Math.round(build.allMag * 100)}%`);

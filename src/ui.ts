@@ -35,6 +35,8 @@ export interface HudState {
   autofire: boolean;
   repairLabel: string;
   reviveLabel: string;
+  revivePct: number;
+  bleedText: string;
   slow: boolean;
 }
 
@@ -110,12 +112,7 @@ export class Hud {
     document.getElementById("btn-coop-close")?.addEventListener("click", () => this.hideCoop());
     document.getElementById("rebuild")?.addEventListener("click", () => this.hooks.onRebuild());
     const revive = document.getElementById("revive");
-    revive?.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      this.hooks.onReviveDown();
-    });
-    revive?.addEventListener("pointerup", () => this.hooks.onReviveUp());
-    revive?.addEventListener("pointercancel", () => this.hooks.onReviveUp());
+    if (revive) this.bindRevive(revive);
     const sens = document.getElementById("sens") as HTMLInputElement | null;
     sens?.addEventListener("input", () => this.hooks.onSens(Number(sens.value)));
     const look = document.getElementById("look-sens") as HTMLInputElement | null;
@@ -125,6 +122,33 @@ export class Hud {
     document.getElementById("btn-settings-shop")?.addEventListener("click", openSettings);
     document.getElementById("btn-settings-close")?.addEventListener("click", () => {
       document.getElementById("settings")?.classList.remove("on");
+    });
+  }
+
+  private bindRevive(el: HTMLElement): void {
+    const down = (e: Event) => {
+      if (e.cancelable) e.preventDefault();
+      this.hooks.onReviveDown();
+    };
+    const up = () => this.hooks.onReviveUp();
+    el.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "touch") return;
+      down(e);
+    });
+    el.addEventListener("pointerup", (e) => {
+      if (e.pointerType === "touch") return;
+      up();
+    });
+    el.addEventListener("pointercancel", (e) => {
+      if (e.pointerType === "touch") return;
+      up();
+    });
+    el.addEventListener("touchstart", (e) => down(e), { passive: false });
+    el.addEventListener("touchend", (e) => {
+      if (e.touches.length === 0) up();
+    });
+    el.addEventListener("touchcancel", (e) => {
+      if (e.touches.length === 0) up();
     });
   }
 
@@ -223,7 +247,18 @@ export class Hud {
       rebuild.textContent = s.repairLabel;
     }
     const revive = document.getElementById("revive");
-    if (revive) revive.hidden = !s.reviveLabel;
+    if (revive) {
+      revive.hidden = !s.reviveLabel;
+      const label = document.getElementById("revive-label");
+      if (label) label.textContent = s.reviveLabel || "Revive";
+      const arc = document.getElementById("revive-arc");
+      if (arc) arc.style.strokeDashoffset = String(94.2 * (1 - Math.max(0, Math.min(1, s.revivePct))));
+    }
+    const bleed = document.getElementById("bleed");
+    if (bleed) {
+      bleed.hidden = !s.bleedText;
+      bleed.textContent = s.bleedText;
+    }
     this.drawTally(s.wave);
     document.getElementById("slowtint")?.classList.toggle("on", s.slow);
     const pips = document.getElementById("gun-pips");

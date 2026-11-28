@@ -300,7 +300,40 @@ body.touch-ui #tally { bottom: calc(148px + env(safe-area-inset-bottom)); }
   padding: 12px 18px;
   box-shadow: 0 4px #8a6230;
 }
-#revive { bottom: 40%; background: #7dffb2; }
+button#revive {
+  bottom: 40%;
+  background: #7dffb2;
+  touch-action: none;
+  gap: 8px;
+  align-items: center;
+}
+button#revive:not([hidden]) { display: inline-flex; }
+.revive-ring { width: 28px; height: 28px; transform: rotate(-90deg); flex: none; }
+.revive-ring .ring-bg { fill: none; stroke: rgba(20, 12, 24, 0.28); stroke-width: 3; }
+.revive-ring .ring-fg {
+  fill: none;
+  stroke: #142006;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-dasharray: 94.2;
+  stroke-dashoffset: 94.2;
+}
+#bleed {
+  position: absolute;
+  top: calc(78px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 7;
+  pointer-events: none;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  background: rgba(20, 12, 24, 0.82);
+  color: #ff8d8d;
+  border: 2px solid #ff8d8d;
+  border-radius: 999px;
+  padding: 4px 12px;
+}
+#bleed:not([hidden]) { display: block; }
 #coop {
   position: fixed;
   inset: 0;

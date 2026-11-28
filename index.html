@@ -88,7 +88,14 @@
       <canvas id="tally" width="180" height="68"></canvas>
       <div id="next-round"></div>
       <button id="rebuild" type="button" hidden>Rebuild +10</button>
-      <button id="revive" type="button" hidden>Revive</button>
+      <button id="revive" type="button" hidden>
+        <svg class="revive-ring" viewBox="0 0 36 36" aria-hidden="true">
+          <circle cx="18" cy="18" r="15" class="ring-bg"></circle>
+          <circle id="revive-arc" cx="18" cy="18" r="15" class="ring-fg"></circle>
+        </svg>
+        <span id="revive-label">Revive</span>
+      </button>
+      <div id="bleed" hidden></div>
       <div id="bossbar" hidden>
         <span id="boss-name">The Chud</span>
         <div class="track"><div id="boss-fill"></div></div>

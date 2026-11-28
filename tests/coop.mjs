@@ -184,6 +184,8 @@ await host.evaluate(() => window.__game.spawn("bear", 0.2, -1.8));
 await guest.evaluate(() => window.__game.teleport(0, -2.2, Math.PI, 0));
 await guest.waitForFunction((before) => window.__game.snapshot().hp < before, hpBefore, { timeout: 8000 });
 
+await guest.evaluate(() => window.__game.teleport(10, -12, 0, 0));
+await host.waitForTimeout(250);
 await host.evaluate(() => window.__game.openShop());
 const hostShop = await host.evaluate(() => window.__game.snapshot());
 assert(hostShop.overlay === "shop", "host shop did not open");
@@ -200,6 +202,88 @@ await host.evaluate(() => window.__game.closeShop());
 await host.evaluate(() => window.__game.slayAll());
 await host.waitForFunction(() => window.__game.snapshot().coins >= 125, { timeout: 5000 });
 await guest.waitForFunction(() => window.__game.snapshot().coins >= 125, { timeout: 5000 });
+
+async function holdRevive(page) {
+  const started = await page.evaluate(() => {
+    const btn = document.getElementById("revive");
+    if (!btn || btn.hidden) return { ok: false, hidden: !btn || btn.hidden };
+    const rect = btn.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const touch = new Touch({ identifier: 4, target: btn, clientX: x, clientY: y, radiusX: 2, radiusY: 2, rotationAngle: 0, force: 0.5 });
+    btn.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, cancelable: true, touches: [touch], targetTouches: [touch], changedTouches: [touch] }));
+    return { ok: true, w: rect.width, h: rect.height };
+  });
+  assert(started.ok && started.w > 8 && started.h > 8, `revive button missing ${JSON.stringify(started)}`);
+  await page.waitForTimeout(1100);
+  const mid = await page.evaluate(() => {
+    const arc = document.getElementById("revive-arc");
+    return {
+      offset: arc ? Number.parseFloat(arc.style.strokeDashoffset || "94") : 94,
+      label: document.getElementById("revive-label")?.textContent || "",
+      shown: !document.getElementById("revive")?.hidden,
+    };
+  });
+  assert(mid.shown && mid.label.includes("Revive"), `revive prompt ${JSON.stringify(mid)}`);
+  assert(mid.offset < 80, `revive ring did not move ${JSON.stringify(mid)}`);
+  await page.waitForFunction(() => document.getElementById("revive")?.hidden === true, undefined, { timeout: 8000 });
+  await page.evaluate(() => {
+    const btn = document.getElementById("revive");
+    const rect = btn.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const touch = new Touch({ identifier: 4, target: btn, clientX: x, clientY: y, radiusX: 2, radiusY: 2, rotationAngle: 0, force: 0.5 });
+    btn.dispatchEvent(new TouchEvent("touchend", { bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [touch] }));
+  });
+}
+
+await host.evaluate(() => {
+  window.__game.quiet();
+  window.__game.clearMobs();
+  window.__game.teleport(0, -6, 0, 0);
+});
+await guest.evaluate(() => window.__game.teleport(0.3, -6.3, 0, 0));
+await host.waitForFunction(() => {
+  const place = window.__game.coop().places.find((p) => Math.hypot(p.x, p.z + 6) < 2);
+  return !!place;
+}, { timeout: 4000 });
+
+await host.evaluate(() => window.__game.debugDown("guest"));
+await guest.waitForFunction(() => {
+  const snap = window.__game.snapshot();
+  const banner = document.getElementById("bleed")?.textContent || "";
+  return snap.down === true && snap.bleed > 25 && /Down \d+s/.test(banner);
+}, { timeout: 4000 });
+await host.waitForFunction(() => {
+  const btn = document.getElementById("revive");
+  const banner = document.getElementById("bleed")?.textContent || "";
+  return btn && !btn.hidden && (document.getElementById("revive-label")?.textContent || "").includes("Revive") && /\d+s/.test(banner);
+}, { timeout: 4000 });
+await holdRevive(host);
+await guest.waitForFunction(() => {
+  const snap = window.__game.snapshot();
+  return snap.down === false && snap.hp >= 45 && snap.bleed === 0;
+}, undefined, { timeout: 4000 });
+
+await host.evaluate(() => {
+  window.__game.teleport(0, -6, 0, 0);
+  return window.__game.debugDown("host");
+});
+await host.waitForFunction(() => {
+  const snap = window.__game.snapshot();
+  return snap.down === true && snap.bleed > 20;
+}, { timeout: 3000 });
+await guest.evaluate(() => window.__game.teleport(0.2, -5.8, Math.PI, 0));
+await guest.waitForFunction(() => {
+  const btn = document.getElementById("revive");
+  const banner = document.getElementById("bleed")?.textContent || "";
+  return btn && !btn.hidden && (document.getElementById("revive-label")?.textContent || "").includes("Revive") && /\d+s/.test(banner);
+}, { timeout: 4000 });
+await holdRevive(guest);
+await host.waitForFunction(() => {
+  const snap = window.__game.snapshot();
+  return snap.down === false && snap.hp >= 45 && snap.bleed === 0;
+}, { timeout: 4000 });
 
 if (errors.length) throw new Error(errors.join("\n"));
 console.log("coop ok", room.link);

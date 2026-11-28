@@ -49,6 +49,8 @@ export interface RemoteState {
   revive: boolean;
   seen: number;
   coins: number;
+  bleed: number;
+  revPct: number;
 }
 
 export interface EnemySnap {
@@ -352,6 +354,8 @@ export class Session {
           revive: false,
           seen: performance.now(),
           coins: 0,
+          bleed: 0,
+          revPct: 0,
         };
         this.remotes.set(conn.peer, remote);
         conn.send({ t: "welcome", color: remote.color });

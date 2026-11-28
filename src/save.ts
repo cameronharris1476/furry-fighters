@@ -123,7 +123,7 @@ function mergeBuild(raw: Partial<BuildState> | undefined): BuildState {
   base.maxHp = Math.max(1, Number(raw.maxHp) || base.maxHp);
   base.speed = Number(raw.speed) || 0;
   base.regen = Number(raw.regen) || base.regen;
-  base.jump = Number(raw.jump) || 0;
+  base.jump = 0;
   base.allDmg = Number(raw.allDmg) || 0;
   base.allRpm = Number(raw.allRpm) || 0;
   base.allMag = Number(raw.allMag) || 0;

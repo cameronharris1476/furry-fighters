@@ -8,6 +8,7 @@ import {
   createBuild,
   grenadeDamage,
   grenadeRadius,
+  jumpVelocity,
   planWave,
   rewardById,
   rollRarity,
@@ -87,6 +88,10 @@ assert.ok(grenadeRadius(nade) >= 8);
 nade.abilities.grenade = 2;
 assert.ok(grenadeDamage(nade) > 160);
 assert.ok(grenadeRadius(nade) > 8.4);
+assert.ok(!REWARDS.some((r) => r.effect.type === "jump" || r.id === "springs" || r.id === "bunnies"));
+const springy = createBuild();
+springy.jump = 3;
+assert.equal(jumpVelocity(springy), 7.5);
 
 const legendary = rollRarity(CASES[2].odds, () => 0.99);
 assert.equal(legendary, "legendary");

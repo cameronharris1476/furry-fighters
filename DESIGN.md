@@ -39,7 +39,7 @@ A spin builds a horizontal reel, eases to a stop on a pre-rolled prize, and play
 
 Prizes change the live build, not a cosmetic inventory:
 
-- Body: max HP, move speed, regen, jump
+- Body: max HP, move speed, regen. Jump height does not come from crates.
 - Guns: damage, fire rate, magazine, reload, and unlocks for Spray (SMG), Scatter (shotgun), Marksman (rifle)
 - Abilities: dash, grenade, slow-time, shockwave. A duplicate raises the ability's level (shorter cooldown, stronger effect, shown as ★2)
 - A duplicate weapon unlock raises that gun's rank the same way (Scatter ★2) with more damage, fire rate, and magazine size
