@@ -1,0 +1,493 @@
+import {
+  CASES,
+  RARITY_COLOR,
+  RARITY_LABEL,
+  oddsLine,
+  type AbilityId,
+  type MapId,
+  type Rarity,
+} from "./balance";
+
+export interface ShopModel {
+  coins: number;
+  afford: Record<string, boolean>;
+  owned: string[];
+  loadout: string[];
+  canSkip: boolean;
+}
+
+export interface HudState {
+  hp: number;
+  maxHp: number;
+  wave: number;
+  left: number;
+  coins: number;
+  mag: number;
+  magSize: number;
+  reload: number;
+  gunName: string;
+  guns: { name: string; active: boolean }[];
+  boss: { name: string; hp: number; max: number } | null;
+  abilities: { id: AbilityId; owned: boolean; pct: number }[];
+  prompt: string;
+  intermission: { seconds: number; wave: number } | null;
+  breakLeft: number;
+  autofire: boolean;
+  repairLabel: string;
+  reviveLabel: string;
+  slow: boolean;
+}
+
+export interface HudHooks {
+  onMap: (id: MapId) => void;
+  onBuy: (id: string) => void;
+  onCloseShop: () => void;
+  onShopNext: () => void;
+  onRetry: () => void;
+  onMenu: () => void;
+  onSens: (v: number) => void;
+  onLookSens: (v: number) => void;
+  onMuteMenu: () => void;
+  onSkipCase: () => void;
+  onCaseOk: () => void;
+  onHost: () => void;
+  onShare: () => void;
+  onText: () => void;
+  onCopy: () => void;
+  onRebuild: () => void;
+  onReviveDown: () => void;
+  onReviveUp: () => void;
+  onFolk: (id: string) => void;
+  onContinue: () => void;
+}
+
+const ABILITY_LABEL: Record<AbilityId, string> = {
+  dash: "DASH",
+  grenade: "NADE",
+  slow: "SLOW",
+  shock: "WAVE",
+};
+
+function esc(s: string): string {
+  return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
+}
+
+export class Hud {
+  private hooks: HudHooks;
+  private toastTimer = 0;
+  private caseTimer = 0;
+  private caseSettled = false;
+  private caseTarget = 0;
+  private caseWin = 36;
+  private caseOnDone: (() => void) | null = null;
+  private caseOnTick: (() => void) | null = null;
+
+  constructor(hooks: HudHooks) {
+    this.hooks = hooks;
+    document.querySelectorAll<HTMLButtonElement>("[data-map]").forEach((btn) => {
+      btn.addEventListener("click", () => this.hooks.onMap(btn.dataset.map as MapId));
+    });
+    document.getElementById("case-list")?.addEventListener("click", (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-case]");
+      if (!btn || btn.disabled) return;
+      this.hooks.onBuy(btn.dataset.case || "");
+    });
+    document.getElementById("btn-shop-close")?.addEventListener("click", () => this.hooks.onCloseShop());
+    document.getElementById("btn-shop-next")?.addEventListener("click", () => this.hooks.onShopNext());
+    document.getElementById("btn-retry")?.addEventListener("click", () => this.hooks.onRetry());
+    document.getElementById("btn-menu")?.addEventListener("click", () => this.hooks.onMenu());
+    document.getElementById("btn-case-skip")?.addEventListener("click", () => this.hooks.onSkipCase());
+    document.getElementById("btn-case-ok")?.addEventListener("click", () => this.hooks.onCaseOk());
+    document.getElementById("btn-mute-menu")?.addEventListener("click", () => this.hooks.onMuteMenu());
+    document.getElementById("btn-host")?.addEventListener("click", () => this.hooks.onHost());
+    document.getElementById("btn-continue")?.addEventListener("click", () => this.hooks.onContinue());
+    document.querySelectorAll<HTMLButtonElement>("[data-folk]").forEach((btn) => {
+      btn.addEventListener("click", () => this.hooks.onFolk(btn.dataset.folk || "dale"));
+    });
+    document.getElementById("btn-text")?.addEventListener("click", () => this.hooks.onText());
+    document.getElementById("btn-share")?.addEventListener("click", () => this.hooks.onShare());
+    document.getElementById("btn-copy")?.addEventListener("click", () => this.hooks.onCopy());
+    document.getElementById("btn-coop-close")?.addEventListener("click", () => this.hideCoop());
+    document.getElementById("rebuild")?.addEventListener("click", () => this.hooks.onRebuild());
+    const revive = document.getElementById("revive");
+    revive?.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      this.hooks.onReviveDown();
+    });
+    revive?.addEventListener("pointerup", () => this.hooks.onReviveUp());
+    revive?.addEventListener("pointercancel", () => this.hooks.onReviveUp());
+    const sens = document.getElementById("sens") as HTMLInputElement | null;
+    sens?.addEventListener("input", () => this.hooks.onSens(Number(sens.value)));
+    const look = document.getElementById("look-sens") as HTMLInputElement | null;
+    look?.addEventListener("input", () => this.hooks.onLookSens(Number(look.value)));
+    const openSettings = () => document.getElementById("settings")?.classList.add("on");
+    document.getElementById("btn-settings")?.addEventListener("click", openSettings);
+    document.getElementById("btn-settings-shop")?.addEventListener("click", openSettings);
+    document.getElementById("btn-settings-close")?.addEventListener("click", () => {
+      document.getElementById("settings")?.classList.remove("on");
+    });
+  }
+
+  sensitivity(): number {
+    const sens = document.getElementById("sens") as HTMLInputElement | null;
+    return Number(sens?.value || "1") || 1;
+  }
+
+  markFolk(id: string): void {
+    document.querySelectorAll<HTMLButtonElement>("[data-folk]").forEach((btn) => {
+      btn.classList.toggle("on", btn.dataset.folk === id);
+    });
+  }
+
+  setSensitivity(v: number): void {
+    const sens = document.getElementById("sens") as HTMLInputElement | null;
+    if (sens) sens.value = String(v);
+    const read = document.getElementById("sens-value");
+    if (read) read.textContent = (Number.isFinite(v) ? v : 0.65).toFixed(2);
+  }
+
+  setLookSensitivity(v: number): void {
+    const sens = document.getElementById("look-sens") as HTMLInputElement | null;
+    if (sens) sens.value = String(v);
+    const read = document.getElementById("look-sens-value");
+    if (read) read.textContent = (Number.isFinite(v) ? v : 1).toFixed(2);
+  }
+
+  setMuteLabel(muted: boolean): void {
+    const a = document.getElementById("btn-mute-menu");
+    const b = document.getElementById("btn-mute");
+    const text = muted ? "Sound off" : "Sound on";
+    if (a) a.textContent = text;
+    if (b) b.textContent = muted ? "SND" : "SND";
+    b?.classList.toggle("off", muted);
+  }
+
+  showMenu(bests: Record<MapId, number>, continueLabel: string | null = null): void {
+    document.getElementById("menu")?.classList.add("on");
+    (["beach", "swamp", "club"] as MapId[]).forEach((id) => {
+      const el = document.getElementById(`best-${id}`);
+      if (el) el.textContent = bests[id] ? `Best wave ${bests[id]}` : "No clears yet";
+    });
+    const cont = document.getElementById("btn-continue");
+    if (cont) {
+      cont.hidden = !continueLabel;
+      if (continueLabel) cont.textContent = continueLabel;
+    }
+  }
+
+  hideMenu(): void {
+    document.getElementById("menu")?.classList.remove("on");
+  }
+
+  showHud(): void {
+    document.getElementById("hud")?.classList.add("on");
+  }
+
+  hideHud(): void {
+    document.getElementById("hud")?.classList.remove("on");
+  }
+
+  sync(s: HudState): void {
+    const hp = document.getElementById("hp-fill");
+    if (hp) hp.style.width = `${Math.max(0, Math.min(100, (s.hp / Math.max(1, s.maxHp)) * 100))}%`;
+    this.text("hp-text", `${Math.ceil(s.hp)}`);
+    this.text("wave-label", `W${s.wave}`);
+    this.text("left-label", `${s.left} left`);
+    this.text("coin-label", `${s.coins}`);
+    this.text("gun-label", s.reload > 0 ? "Reloading" : s.gunName);
+    this.text("ammo-label", s.reload > 0 ? `${Math.ceil(s.reload * 100)}%` : `${s.mag}`);
+    const ammo = document.getElementById("ammo-label");
+    ammo?.classList.toggle("low", s.mag <= 3 && s.reload <= 0);
+    const boss = document.getElementById("bossbar");
+    if (boss) boss.hidden = !s.boss;
+    if (s.boss) {
+      this.text("boss-name", s.boss.name);
+      const fill = document.getElementById("boss-fill");
+      if (fill) fill.style.width = `${Math.max(0, (s.boss.hp / s.boss.max) * 100)}%`;
+    }
+    const prompt = document.getElementById("prompt");
+    if (prompt) {
+      prompt.textContent = s.prompt;
+      prompt.classList.toggle("on", !!s.prompt);
+    }
+    const inter = document.getElementById("intermission");
+    if (inter) inter.classList.remove("on");
+    const next = document.getElementById("next-round");
+    if (next) {
+      next.classList.toggle("on", s.breakLeft > 0);
+      if (s.breakLeft > 0) next.textContent = `NEXT ${Math.ceil(s.breakLeft)}`;
+    }
+    const rebuild = document.getElementById("rebuild");
+    if (rebuild) {
+      rebuild.hidden = !s.repairLabel;
+      rebuild.textContent = s.repairLabel;
+    }
+    const revive = document.getElementById("revive");
+    if (revive) revive.hidden = !s.reviveLabel;
+    this.drawTally(s.wave);
+    document.getElementById("slowtint")?.classList.toggle("on", s.slow);
+    const pips = document.getElementById("gun-pips");
+    if (pips) {
+      pips.innerHTML = s.guns.map((g) => `<i class="${g.active ? "on" : ""}">${esc(g.name)}</i>`).join("");
+    }
+    for (const a of s.abilities) {
+      const btn = document.getElementById(`ab-${a.id}`);
+      if (!btn) continue;
+      btn.classList.toggle("locked", !a.owned);
+      btn.toggleAttribute("hidden", !a.owned);
+      const veil = btn.querySelector<HTMLElement>(".veil");
+      if (veil) veil.style.height = `${Math.max(0, Math.min(1, a.pct)) * 100}%`;
+    }
+  }
+
+  banner(text: string): void {
+    const el = document.getElementById("banner");
+    if (!el) return;
+    el.textContent = text;
+    el.classList.remove("show");
+    void el.offsetWidth;
+    el.classList.add("show");
+  }
+
+  clearToasts(): void {
+    const wrap = document.getElementById("toasts");
+    if (wrap) wrap.replaceChildren();
+  }
+
+  toast(text: string): void {
+    const wrap = document.getElementById("toasts");
+    if (!wrap) return;
+    const div = document.createElement("div");
+    div.className = "toast";
+    div.textContent = text;
+    wrap.appendChild(div);
+    while (wrap.children.length > 3) wrap.firstChild?.remove();
+    window.setTimeout(() => div.remove(), 2400);
+    this.toastTimer++;
+  }
+
+  hurt(): void {
+    const el = document.getElementById("hurt");
+    el?.classList.add("on");
+    window.setTimeout(() => el?.classList.remove("on"), 180);
+  }
+
+  hit(): void {
+    const el = document.getElementById("hitmark");
+    el?.classList.add("on");
+    window.setTimeout(() => el?.classList.remove("on"), 80);
+  }
+
+  openShop(model: ShopModel): void {
+    this.renderShop(model);
+    document.getElementById("shop")?.classList.add("on");
+  }
+
+  refreshShop(model: ShopModel): void {
+    if (document.getElementById("shop")?.classList.contains("on")) this.renderShop(model);
+  }
+
+  closeShop(): void {
+    document.getElementById("shop")?.classList.remove("on");
+  }
+
+  private renderShop(model: ShopModel): void {
+    this.text("shop-coins", `${model.coins}`);
+    const list = document.getElementById("case-list");
+    if (list) {
+      list.innerHTML = CASES.map((c) => {
+        const afford = model.afford[c.id];
+        return `<article class="case">
+          <h3>${esc(c.name)}</h3>
+          <p>${esc(c.tagline)}</p>
+          <p class="odds">${esc(oddsLine(c))}</p>
+          <button type="button" data-case="${c.id}" ${afford ? "" : "disabled"}>Open · ${c.price}</button>
+        </article>`;
+      }).join("");
+    }
+    const owned = document.getElementById("owned-list");
+    if (owned) {
+      owned.innerHTML = model.owned.map((line) => `<li>${esc(line)}</li>`).join("") || "<li>Stock loadout. Crack a crate.</li>";
+    }
+    const loadout = document.getElementById("loadout-list");
+    if (loadout) loadout.innerHTML = model.loadout.map((line) => `<li>${esc(line)}</li>`).join("");
+    const next = document.getElementById("btn-shop-next");
+    if (next) next.hidden = !model.canSkip;
+  }
+
+  playCase(opts: { title: string; cards: { name: string; rarity: Rarity; blurb: string }[]; winIndex: number; onTick: () => void; onDone: () => void }): void {
+    this.caseSettled = false;
+    this.caseWin = opts.winIndex;
+    this.caseOnDone = opts.onDone;
+    this.caseOnTick = opts.onTick;
+    this.text("case-title", opts.title);
+    const result = document.getElementById("case-result");
+    if (result) {
+      result.hidden = true;
+      result.textContent = "";
+    }
+    const skip = document.getElementById("btn-case-skip");
+    const ok = document.getElementById("btn-case-ok");
+    if (skip) skip.hidden = false;
+    if (ok) ok.hidden = true;
+    const strip = document.getElementById("case-strip");
+    if (strip) {
+      strip.style.transform = "translate3d(0,0,0)";
+      strip.innerHTML = opts.cards
+        .map(
+          (c) => `<div class="crate-card" style="--r:${RARITY_COLOR[c.rarity]}">
+            <b>${esc(RARITY_LABEL[c.rarity])}</b>
+            <strong>${esc(c.name)}</strong>
+            <em>${esc(c.blurb)}</em>
+          </div>`,
+        )
+        .join("");
+    }
+    document.getElementById("case-modal")?.classList.add("on");
+    const reel = document.getElementById("case-reel");
+    const viewW = reel?.clientWidth || 640;
+    const stride = 120;
+    const cardCenter = opts.winIndex * stride + 56;
+    this.caseTarget = -(cardCenter - viewW / 2);
+    const dur = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 420 : 4600;
+    const t0 = performance.now();
+    let last = -1;
+    const step = (now: number) => {
+      if (this.caseSettled) return;
+      const t = Math.min(1, (now - t0) / dur);
+      const eased = 1 - Math.pow(1 - t, 4);
+      const x = this.caseTarget * eased;
+      if (strip) strip.style.transform = `translate3d(${x}px,0,0)`;
+      const idx = Math.max(0, Math.floor((-x + viewW / 2) / stride));
+      if (idx !== last) {
+        last = idx;
+        this.caseOnTick?.();
+      }
+      if (t < 1) this.caseTimer = requestAnimationFrame(step);
+      else this.settleCase();
+    };
+    this.caseTimer = requestAnimationFrame(step);
+  }
+
+  skipCase(): void {
+    this.settleCase();
+  }
+
+  private settleCase(): void {
+    if (this.caseSettled) return;
+    this.caseSettled = true;
+    cancelAnimationFrame(this.caseTimer);
+    const strip = document.getElementById("case-strip");
+    if (strip) strip.style.transform = `translate3d(${this.caseTarget}px,0,0)`;
+    const card = strip?.children[this.caseWin] as HTMLElement | undefined;
+    card?.classList.add("winner");
+    const done = this.caseOnDone;
+    this.caseOnDone = null;
+    done?.();
+  }
+
+  showCaseResult(text: string, rarity: Rarity): void {
+    const result = document.getElementById("case-result");
+    if (result) {
+      result.hidden = false;
+      result.textContent = text;
+      result.style.color = RARITY_COLOR[rarity];
+    }
+    const skip = document.getElementById("btn-case-skip");
+    const ok = document.getElementById("btn-case-ok");
+    if (skip) skip.hidden = true;
+    if (ok) ok.hidden = false;
+  }
+
+  closeCase(): void {
+    this.caseSettled = true;
+    cancelAnimationFrame(this.caseTimer);
+    document.getElementById("case-modal")?.classList.remove("on");
+  }
+
+  showOver(stats: { wave: number; kills: number; coins: number; best: number; fresh: boolean }): void {
+    document.getElementById("over")?.classList.add("on");
+    this.text("over-title", stats.fresh ? "New best wave" : "Down");
+    const el = document.getElementById("over-stats");
+    if (el) {
+      el.innerHTML = `<li>Reached wave ${stats.wave}</li><li>${stats.kills} mascots poofed</li><li>${stats.coins} coins left in your pockets</li><li>Best wave ${stats.best}</li>`;
+    }
+  }
+
+  hideOver(): void {
+    document.getElementById("over")?.classList.remove("on");
+  }
+
+  paintCoop(view: { open: boolean; title: string; status: string; link: string; peers: string[] }): void {
+    const panel = document.getElementById("coop");
+    if (!panel) return;
+    panel.hidden = !view.open;
+    panel.classList.toggle("on", view.open);
+    this.text("coop-title", view.title);
+    this.text("coop-status", view.status);
+    this.text("coop-link", view.link);
+    const text = document.getElementById("btn-text") as HTMLButtonElement | null;
+    const share = document.getElementById("btn-share") as HTMLButtonElement | null;
+    const copy = document.getElementById("btn-copy") as HTMLButtonElement | null;
+    if (text) text.hidden = !view.link;
+    if (share) share.hidden = !view.link;
+    if (copy) copy.hidden = !view.link;
+    const list = document.getElementById("coop-peers");
+    if (list) list.innerHTML = view.peers.map((name) => `<li>${esc(name)}</li>`).join("");
+  }
+
+  hideCoop(): void {
+    const panel = document.getElementById("coop");
+    if (panel) {
+      panel.hidden = true;
+      panel.classList.remove("on");
+    }
+  }
+
+  syncTally(wave: number): void {
+    this.drawTally(wave);
+  }
+
+  private tallyWave = -1;
+
+  private drawTally(wave: number): void {
+    if (wave === this.tallyWave) return;
+    this.tallyWave = wave;
+    const canvas = document.getElementById("tally") as HTMLCanvasElement | null;
+    if (!canvas) return;
+    const g = canvas.getContext("2d");
+    if (!g) return;
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    g.strokeStyle = "#f4efe4";
+    g.fillStyle = "#f4efe4";
+    g.lineWidth = 3;
+    g.lineCap = "round";
+    if (wave > 10) {
+      g.font = "700 44px sans-serif";
+      g.fillText(String(wave), 8, 52);
+      return;
+    }
+    let x = 12;
+    for (let i = 0; i < wave; i++) {
+      const slot = i % 5;
+      if (slot === 4) {
+        g.beginPath();
+        g.moveTo(x - 40, 12);
+        g.lineTo(x + 2, 58);
+        g.stroke();
+        x += 18;
+      } else {
+        g.beginPath();
+        g.moveTo(x, 10);
+        g.lineTo(x + 3, 58);
+        g.stroke();
+        x += 12;
+      }
+    }
+  }
+
+  private text(id: string, value: string): void {
+    const el = document.getElementById(id);
+    if (el && el.textContent !== value) el.textContent = value;
+  }
+}

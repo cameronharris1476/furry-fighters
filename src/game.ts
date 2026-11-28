@@ -1,0 +1,2552 @@
+import * as THREE from "three";
+import {
+  CASES,
+  ENEMY_NAMES,
+  WEAPON_ORDER,
+  WEAPONS,
+  abilityCooldown,
+  applyReward,
+  computeGun,
+  createBuild,
+  describeBuild,
+  grenadeDamage,
+  jumpVelocity,
+  moveSpeed,
+  planWave,
+  rewardById,
+  rollReward,
+  rollStrip,
+  shockDamage,
+  shockRadius,
+  slowDuration,
+  type AbilityId,
+  type BuildState,
+  type EnemyKind,
+  type MapId,
+  type WeaponId,
+} from "./balance";
+import { createEnemy, disposeEnemy, hurtboxes, syncEnemy, updateEnemy, type Enemy } from "./actors";
+import { AudioBus } from "./audio";
+import { Input, wantsTouchUi } from "./input";
+import { buildMap, disposeMap, type MapRuntime, type WindowDef } from "./maps";
+import { buildNav, findPath, type NavGrid } from "./nav";
+import { resolveQuality } from "./quality";
+import { Session, inviteBody, smsInvite, type AbilityPacket, type EnemySnap, type ShotPacket, type WorldSnap } from "./net";
+import { firstWall, moveCircle, overlaps, raySphere, type Collider } from "./physics";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
+import { Hud, type HudState, type ShopModel } from "./ui";
+import { buildGun, type Viewmodel } from "./viewmodel";
+import { FOLK, buildFolk, disposeFolk, folkById, poseFolk, type FolkId, type FolkRig } from "./folk";
+import { clearSave, continueLabel, loadSave, storeSave, type RunSave } from "./save";
+
+const GRAVITY = 22;
+const PLAYER_R = 0.4;
+const WIN_INDEX = 36;
+
+const _aim = new THREE.Vector3();
+const _shot = new THREE.Vector3();
+const _tan = new THREE.Vector3();
+const _bit = new THREE.Vector3();
+const _up = new THREE.Vector3(0, 1, 0);
+const _alt = new THREE.Vector3(1, 0, 0);
+
+interface Player {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  vy: number;
+  kx: number;
+  kz: number;
+  hp: number;
+  maxHp: number;
+  invuln: number;
+  regenDelay: number;
+  slowT: number;
+  slowDebuff: number;
+  dashT: number;
+  dashX: number;
+  dashZ: number;
+  weapon: WeaponId;
+  mags: Record<WeaponId, number>;
+  reloadT: number;
+  reloadDur: number;
+  shotT: number;
+  cd: Record<AbilityId, number>;
+}
+
+interface LiveWindow extends WindowDef {
+  boards: number;
+  group: THREE.Group;
+  planks: THREE.Mesh[];
+  blocker: Collider;
+}
+
+interface Proj {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  damage: number;
+  life: number;
+  kind: "throw" | "grenade";
+  bounces: number;
+  slowable: boolean;
+  dead: boolean;
+  credit: string | null;
+  mesh: THREE.Mesh;
+}
+
+interface Shock {
+  x: number;
+  z: number;
+  r: number;
+  maxR: number;
+  speed: number;
+  damage: number;
+  fromBoss: boolean;
+  hitIds: Set<string>;
+  mesh: THREE.Mesh;
+}
+
+interface Coin {
+  x: number;
+  y: number;
+  z: number;
+  value: number;
+  age: number;
+  mesh: THREE.Mesh;
+}
+
+interface Bit {
+  mesh: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  max: number;
+}
+
+interface Tracer {
+  line: THREE.Line;
+  life: number;
+}
+
+const VISTAS: Record<MapId, { cam: { x: number; z: number }; mobs: { kind: EnemyKind; x: number; z: number }[]; boss: { x: number; z: number; cx: number; cz: number } }> = {
+  beach: {
+    cam: { x: 2, z: -8 },
+    mobs: [
+      { kind: "fox", x: 2.2, z: 0.4 },
+      { kind: "bear", x: -1.4, z: 2.4 },
+    ],
+    boss: { x: 2, z: 3.2, cx: 2, cz: -1.6 },
+  },
+  swamp: {
+    cam: { x: 0, z: -8 },
+    mobs: [
+      { kind: "fox", x: 0.4, z: -1 },
+      { kind: "cat", x: -1.2, z: 2.2 },
+    ],
+    boss: { x: 0, z: 3, cx: 0, cz: -1.8 },
+  },
+  club: {
+    cam: { x: 0, z: -7 },
+    mobs: [
+      { kind: "fox", x: 0.2, z: 0.6 },
+      { kind: "thrower", x: 2.2, z: 2.4 },
+    ],
+    boss: { x: 0, z: 2.4, cx: 0, cz: -2.2 },
+  },
+};
+
+export class Game {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(78, 1, 0.08, 140);
+  readonly input: Input;
+  readonly audio: AudioBus;
+  readonly hud: Hud;
+  private clock = new THREE.Clock();
+  private map: MapRuntime | null = null;
+  private mapId: MapId | null = null;
+  private build: BuildState = createBuild();
+  private player: Player = this.makePlayer();
+  private enemies: Enemy[] = [];
+  private queue: EnemyKind[] = [];
+  private projs: Proj[] = [];
+  private shocks: Shock[] = [];
+  private coins: Coin[] = [];
+  private bits: Bit[] = [];
+  private tracers: Tracer[] = [];
+  private view: Viewmodel | null = null;
+  private phase: "menu" | "countdown" | "playing" | "gameover" = "menu";
+  private between = false;
+  private breakLeft = 0;
+  private autofire = false;
+  private repairT = 0;
+  private dprCap = 1.5;
+  private repairArmed = false;
+  private hostDown = false;
+  private currentThreat = { id: "host", x: 0, y: 0, z: 0 };
+  private reviveHeld = false;
+  private lastPlayers: { id: string; name: string; color: number; folk: FolkId; x: number; y: number; z: number; yaw: number; down: boolean; hp: number; maxHp: number }[] = [];
+  private remoteShotAt = new Map<string, number>();
+  private nextNid = 1;
+  private netSendT = 0;
+  private reviveT = 0;
+  private crew = new Map<string, FolkRig>();
+  private folkId: FolkId = "dale";
+  readonly session = new Session();
+  private nav: NavGrid | null = null;
+  private windows: LiveWindow[] = [];
+  private composer: EffectComposer | null = null;
+  private bloom: UnrealBloomPass | null = null;
+  private vignette: ShaderPass | null = null;
+  private overlay: "shop" | "case" | null = null;
+  private wave = 0;
+  private coinsN = 0;
+  private kills = 0;
+  private spawnT = 0;
+  private countT = 0;
+  private interT = 0;
+  private time = 0;
+  private shake = 0;
+  private kick = 0;
+  private flashT = 0;
+  private stepT = 0;
+  private sensitivity = 0.65;
+  private lookSensitivity = 1;
+  private aimYawRate = 0;
+  private aimPitchRate = 0;
+  private saveAt = 0;
+  private creditId: string | null = null;
+  private waveBonus = { wave: 0, amount: 0 };
+  private seenBonusWave = 0;
+  private purseSeen = 0;
+  private guestSlow = 0;
+  private freeze = false;
+  private god = false;
+  private forced: string | null = null;
+  private pending: ReturnType<typeof rollReward> | null = null;
+  private applied = false;
+  private lastDetail = "";
+  private menuGroup: THREE.Group | null = null;
+  private menuFolk: FolkRig[] = [];
+  private reduced: boolean;
+  private sampleRT: THREE.WebGLRenderTarget | null = null;
+  private pebble = new THREE.SphereGeometry(0.14, 6, 5);
+  private coinGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.06, 8);
+  private coinMat = new THREE.MeshLambertMaterial({ color: 0xffc14d, emissive: 0x6a4510, emissiveIntensity: 0.45 });
+  private ringGeo = new THREE.RingGeometry(0.82, 1, 28);
+  private retryMap: MapId = "beach";
+
+  constructor(canvas: HTMLCanvasElement, input: Input, audio: AudioBus, hud: Hud) {
+    this.input = input;
+    this.audio = audio;
+    this.hud = hud;
+    this.reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: false,
+      powerPreference: "high-performance",
+      failIfMajorPerformanceCaveat: false,
+    });
+    if (!this.renderer.getContext()) throw new Error("WebGL unavailable");
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.setClearColor(0x140c18, 1);
+    this.scene.add(this.camera);
+    this.ringGeo.rotateX(-Math.PI / 2);
+    this.spawnPools();
+    const saved = Number(localStorage.getItem("furry-front-sens") || "0.65");
+    this.setSensitivity(Number.isFinite(saved) ? saved : 0.65);
+    const lookSaved = Number(localStorage.getItem("furry-front-look") || "1");
+    this.setLookSensitivity(Number.isFinite(lookSaved) ? lookSaved : 1);
+    this.folkId = folkById(localStorage.getItem("furry-front-folk")).id;
+    this.session.folk = this.folkId;
+    this.hud.markFolk(this.folkId);
+    this.applyQuality();
+    this.bindSession();
+    this.session.bindLifecycle();
+    const persist = () => this.saveRun();
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") persist();
+    });
+    window.addEventListener("pagehide", persist);
+    const muted = localStorage.getItem("furry-front-mute") === "1";
+    this.audio.setMuted(muted);
+    this.hud.setMuteLabel(muted);
+    this.resize();
+    window.addEventListener("resize", () => this.resize());
+  }
+
+  start(): void {
+    this.clock.getDelta();
+    const loop = () => {
+      requestAnimationFrame(loop);
+      this.frame();
+    };
+    loop();
+  }
+
+  startMenu(): void {
+    this.clearWorld();
+    this.phase = "menu";
+    this.overlay = null;
+    this.hud.hideHud();
+    this.hud.hideOver();
+    this.hud.closeShop();
+    this.hud.closeCase();
+    this.hud.showMenu(this.bests(), continueLabel(loadSave()));
+    this.buildDiorama();
+  }
+
+  startMap(id: MapId, opts?: { wave?: number; coins?: number; instant?: boolean }): void {
+    this.clearWorld();
+    this.retryMap = id;
+    this.mapId = id;
+    this.map = buildMap(id, this.reduced);
+    this.scene.add(this.map.group);
+    this.scene.background = new THREE.Color(this.map.background);
+    this.scene.fog = this.map.fog;
+    this.buildWindows();
+    this.rebuildNav();
+    this.build = createBuild();
+    this.player = this.makePlayer();
+    this.player.x = this.map.start.x;
+    this.player.z = this.map.start.z;
+    this.player.yaw = this.map.start.yaw;
+    this.player.pitch = -0.1;
+    this.wave = Math.max(0, (opts?.wave ?? 1) - 1);
+    this.coinsN = opts?.coins ?? 0;
+    this.kills = 0;
+    this.queue = [];
+    this.overlay = null;
+    this.freeze = false;
+    this.equip("sidearm", true);
+    this.hud.hideMenu();
+    this.hud.hideCoop();
+    this.hud.hideOver();
+    this.hud.closeShop();
+    this.hud.closeCase();
+    this.hud.showHud();
+    this.phase = "countdown";
+    this.countT = opts?.instant ? 0 : 1.6;
+    this.hud.banner("GET READY");
+    if (opts?.instant) this.beginWave();
+    if (this.session.role === "host") this.session.sendStart(id);
+    this.saveRun();
+  }
+
+  private frame(): void {
+    const dt = Math.min(0.05, this.clock.getDelta());
+    const edges = this.input.consumeEdges();
+    if (edges.mute) this.toggleMute();
+    if (edges.shop) this.tryShop();
+    if (edges.close) this.onEscape();
+    this.sessionTick(dt);
+    this.saveAt += dt;
+    if (this.saveAt > 2) {
+      this.saveAt = 0;
+      this.saveRun();
+    }
+    if (this.phase === "menu") {
+      this.animateMenu(dt);
+      this.render();
+      return;
+    }
+    const soloPause = this.session.role === "solo" && this.overlay !== null;
+    const paused = soloPause || this.freeze || document.hidden || this.phase === "gameover";
+    if (!paused) this.simulate(dt, edges);
+    else this.positionCamera();
+    for (const e of this.enemies) syncEnemy(e, this.camera);
+    this.hud.sync(this.hudState());
+    this.render();
+  }
+
+  private simulate(dt: number, edges: { jump: boolean; reload: boolean; dash: boolean; next: boolean; ability: AbilityId | null; slot: number | null }): void {
+    this.time += dt;
+    if (this.map) this.map.update(this.time);
+    const look = this.input.consumeLook();
+    if (look.touch) {
+      const swipe = 0.0048 * this.lookSensitivity;
+      this.player.yaw -= look.x * swipe;
+      this.player.pitch = THREE.MathUtils.clamp(this.player.pitch - look.y * swipe, -1.15, 1.15);
+    } else {
+      this.player.yaw -= look.x * 0.00215 * this.sensitivity;
+      this.player.pitch = THREE.MathUtils.clamp(this.player.pitch - look.y * 0.00215 * this.sensitivity, -1.15, 1.15);
+    }
+    const yawTarget = this.input.aimHeld ? stickCurve(this.input.aimX) * 1.05 * this.sensitivity : 0;
+    const pitchTarget = this.input.aimHeld ? stickCurve(this.input.aimY) * 0.68 * this.sensitivity : 0;
+    this.aimYawRate = THREE.MathUtils.damp(this.aimYawRate, yawTarget, 9, dt);
+    this.aimPitchRate = THREE.MathUtils.damp(this.aimPitchRate, pitchTarget, 9, dt);
+    this.player.yaw -= this.aimYawRate * dt;
+    this.player.pitch = THREE.MathUtils.clamp(this.player.pitch - this.aimPitchRate * dt, -1.15, 1.15);
+    this.aimAssist(dt);
+    if (this.session.role === "client") {
+      this.clientSim(dt, edges);
+      return;
+    }
+
+    if (this.phase === "countdown") {
+      this.countT -= dt;
+      this.updatePlayer(dt, edges);
+      this.updateRepair(dt);
+      if (this.countT <= 0) this.beginWave();
+      return;
+    }
+    if (this.phase !== "playing") return;
+    if (this.between) {
+      this.breakLeft -= dt;
+      this.updatePlayer(dt, edges);
+      this.updateWorld(dt);
+      this.updateRepair(dt);
+      if (this.breakLeft <= 0) {
+        this.between = false;
+        this.beginWave();
+      }
+      return;
+    }
+    if (edges.dash) this.useAbility("dash");
+    if (edges.ability) this.useAbility(edges.ability);
+    if (edges.slot === -1) this.cycleWeapon();
+    else if (edges.slot) this.selectSlot(edges.slot);
+    if (edges.reload) {
+      const gun = computeGun(this.build, this.player.weapon);
+      if (this.player.mags[gun.id] < gun.mag) this.startReload(gun);
+    }
+    this.updatePlayer(dt, edges);
+    this.updateRepair(dt);
+    this.tryFire(dt);
+    const slow = this.player.slowT > 0 || this.guestSlow > 0 ? 0.38 : 1;
+    this.guestSlow = Math.max(0, this.guestSlow - dt);
+    for (const e of this.enemies) updateEnemy(e, dt * slow, this.worldApi(this.nearestLiving(e.x, e.z)));
+    this.separate();
+    this.updateWorld(dt);
+    this.pumpSpawns(dt);
+  }
+
+  private updatePlayer(dt: number, edges: { jump: boolean }): void {
+    const p = this.player;
+    p.invuln = Math.max(0, p.invuln - dt);
+    p.slowT = Math.max(0, p.slowT - dt);
+    p.slowDebuff = Math.max(0, p.slowDebuff - dt);
+    (Object.keys(p.cd) as AbilityId[]).forEach((id) => {
+      p.cd[id] = Math.max(0, p.cd[id] - dt);
+    });
+    p.kx *= Math.max(0, 1 - dt * 7);
+    p.kz *= Math.max(0, 1 - dt * 7);
+    const cols = this.worldColliders();
+    const kb = moveCircle(p.x, p.z, PLAYER_R, p.kx * dt, p.kz * dt, cols);
+    p.x = kb.x;
+    p.z = kb.z;
+
+    const mv = this.input.pollMove();
+    const water = this.map?.slowAt(p.x, p.z) ? 0.62 : 1;
+    const debuff = p.slowDebuff > 0 ? 0.55 : 1;
+    const speed = moveSpeed(this.build) * water * debuff;
+    let moving = false;
+    if (this.hostDown) {
+      p.dashT = 0;
+    } else if (p.dashT > 0) {
+      p.dashT -= dt;
+      const step = moveCircle(p.x, p.z, PLAYER_R, p.dashX * 16 * dt, p.dashZ * 16 * dt, cols);
+      moving = true;
+      p.x = step.x;
+      p.z = step.z;
+    } else if (!this.hostDown && (mv.x !== 0 || mv.y !== 0)) {
+      const fx = -Math.sin(p.yaw);
+      const fz = -Math.cos(p.yaw);
+      const rx = Math.cos(p.yaw);
+      const rz = -Math.sin(p.yaw);
+      const step = moveCircle(p.x, p.z, PLAYER_R, (fx * mv.y + rx * mv.x) * speed * dt, (fz * mv.y + rz * mv.x) * speed * dt, cols);
+      moving = true;
+      p.x = step.x;
+      p.z = step.z;
+    }
+    if (edges.jump && p.y <= 0.04) {
+      p.vy = jumpVelocity(this.build);
+      this.audio.jump();
+    }
+    p.vy -= GRAVITY * dt;
+    p.y += p.vy * dt;
+    if (p.y <= 0) {
+      p.y = 0;
+      p.vy = 0;
+    }
+    if (moving && p.y <= 0.02) {
+      this.stepT -= dt;
+      if (this.stepT <= 0) {
+        this.stepT = 0.42;
+        this.audio.step();
+      }
+    }
+    this.pushOutOfBarricades();
+    p.regenDelay = Math.max(0, p.regenDelay - dt);
+    if (p.hp > 0 && p.hp < p.maxHp && p.regenDelay <= 0) {
+      p.hp = Math.min(p.maxHp, p.hp + this.build.regen * dt);
+    }
+    this.positionCamera(moving);
+    this.kick = Math.max(0, this.kick - dt * 8);
+    this.flashT = Math.max(0, this.flashT - dt);
+    if (this.view) {
+      const bob = moving ? 1 : 0;
+      this.view.root.position.x = 0.32 + Math.sin(this.time * 8) * 0.012 * bob;
+      const idle = this.reduced ? 0 : Math.sin(this.time * 2.2) * 0.005;
+      this.view.root.position.y = -0.28 + Math.abs(Math.cos(this.time * 8)) * -0.01 * bob - this.kick * 0.02 + (moving ? Math.sin(this.time * 9) * 0.012 : idle);
+      this.view.root.position.z = -0.52 - this.kick * 0.08;
+      this.view.root.rotation.x = this.kick * 0.22;
+      this.view.flash.visible = this.flashT > 0;
+    }
+  }
+
+  private positionCamera(moving = false): void {
+    const p = this.player;
+    const bob = Math.sin(this.time * 9) * (moving ? 0.03 : 0);
+    const mag = this.reduced ? 0 : this.shake;
+    this.camera.position.set(p.x + (Math.random() - 0.5) * mag * 0.07, p.y + 1.55 + bob + (Math.random() - 0.5) * mag * 0.05, p.z);
+    this.camera.rotation.order = "YXZ";
+    this.camera.rotation.y = p.yaw;
+    this.camera.rotation.x = p.pitch;
+    this.camera.rotation.z = 0;
+    this.shake = Math.max(0, this.shake - 0.016 * 2.2);
+  }
+
+  private tryFire(dt: number): void {
+    const gun = computeGun(this.build, this.player.weapon);
+    this.player.shotT = Math.max(0, this.player.shotT - dt);
+    if (this.player.reloadT > 0) {
+      this.player.reloadT -= dt;
+      if (this.player.reloadT <= 0) this.player.mags[gun.id] = gun.mag;
+      return;
+    }
+    if (!this.input.fireHeld && !this.input.aimHeld) return;
+    if (this.hostDown) return;
+    if (this.player.shotT > 0) return;
+    if ((this.player.mags[gun.id] ?? 0) <= 0) {
+      this.startReload(gun);
+      return;
+    }
+    this.player.mags[gun.id] -= 1;
+    this.player.shotT = 60 / gun.rpm;
+    this.audio.shoot(gun.id);
+    this.flashT = 0.04;
+    this.kick = 1;
+    if (gun.id === "shotgun") this.shake = Math.min(1, this.shake + 0.28);
+    this.camera.getWorldDirection(_aim);
+    if (this.session.role === "client") {
+      this.session.sendShot({
+        ox: this.camera.position.x,
+        oy: this.camera.position.y,
+        oz: this.camera.position.z,
+        dx: _aim.x,
+        dy: _aim.y,
+        dz: _aim.z,
+        damage: gun.damage,
+        pellets: gun.pellets,
+        spread: gun.spread,
+        range: gun.range,
+        falloff: gun.falloff,
+      });
+      this.tracer(this.camera.position.x, this.camera.position.y, this.camera.position.z, this.camera.position.x + _aim.x * 8, this.camera.position.y + _aim.y * 8, this.camera.position.z + _aim.z * 8);
+      return;
+    }
+    const spread = THREE.MathUtils.degToRad(gun.spread);
+    this.creditId = null;
+    for (let i = 0; i < gun.pellets; i++) {
+      this.pelletDir(_aim, spread, _shot);
+      this.firePellet(this.camera.position, _shot, gun.damage, gun.range, gun.falloff);
+    }
+    if (this.player.mags[gun.id] <= 0) this.startReload(gun);
+  }
+
+  private pelletDir(dir: THREE.Vector3, spread: number, out: THREE.Vector3): void {
+    if (spread < 0.0002) {
+      out.copy(dir);
+      return;
+    }
+    const up = Math.abs(dir.y) > 0.95 ? _alt : _up;
+    _tan.crossVectors(up, dir).normalize();
+    _bit.crossVectors(dir, _tan);
+    const theta = Math.random() * Math.PI * 2;
+    const phi = spread * Math.sqrt(Math.random());
+    out.copy(dir);
+    out.addScaledVector(_tan, Math.cos(theta) * Math.sin(phi));
+    out.addScaledVector(_bit, Math.sin(theta) * Math.sin(phi));
+    out.normalize();
+  }
+
+  private firePellet(origin: THREE.Vector3, dir: THREE.Vector3, damage: number, range: number, falloff: number): void {
+    const ox = origin.x;
+    const oy = origin.y;
+    const oz = origin.z;
+    const walls = this.map?.colliders ?? [];
+    let best = this.map ? firstWall(ox, oy, oz, dir.x, dir.y, dir.z, walls, range) : range;
+    let hit: Enemy | null = null;
+    let head = false;
+    for (const e of this.enemies) {
+      if (!e.alive) continue;
+      for (const hb of hurtboxes(e)) {
+        const t = raySphere(ox, oy, oz, dir.x, dir.y, dir.z, hb.x, hb.y, hb.z, hb.r);
+        if (t !== null && t < best) {
+          best = t;
+          hit = e;
+          head = hb.head;
+        }
+      }
+    }
+    this.tracer(ox, oy, oz, ox + dir.x * best, oy + dir.y * best, oz + dir.z * best);
+    if (!hit) return;
+    let dmg = damage * (head ? 1.75 : 1);
+    if (falloff > 0) dmg *= 1 - Math.min(1, best / falloff) * 0.75;
+    this.damageEnemy(hit, dmg, this.creditId);
+    this.hud.hit();
+    this.audio.hit();
+  }
+
+  private damageEnemy(e: Enemy, dmg: number, credit: string | null = this.creditId): void {
+    if (!e.alive || dmg <= 0) return;
+    e.hp -= dmg;
+    e.hitFlash = 1;
+    if (e.hp <= 0) this.killEnemy(e, credit);
+  }
+
+  private killEnemy(e: Enemy, credit: string | null = null): void {
+    if (!e.alive) return;
+    e.alive = false;
+    e.hp = 0;
+    e.state = "dead";
+    e.deadTimer = 0;
+    if (!credit) this.kills += 1;
+    const remote = credit ? this.session.remotes.get(credit) : undefined;
+    if (remote) remote.coins += e.coins;
+    else this.dropCoin(e.x, e.z, e.coins);
+    this.burst(e.x, e.height * 0.6, e.z, e.boss ? 0xffb703 : 0xfff6e8, e.boss ? 16 : 8);
+    this.audio.poof();
+    this.checkClear();
+  }
+
+  private checkClear(): void {
+    if (this.freeze || this.between || this.phase !== "playing") return;
+    if (this.queue.length) return;
+    if (this.enemies.some((e) => e.alive)) return;
+    this.between = true;
+    this.breakLeft = 15;
+    this.grantWaveBonus();
+    const missing = this.player.maxHp - this.player.hp;
+    this.player.hp = Math.min(this.player.maxHp, this.player.hp + missing * 0.25);
+    this.audio.wave();
+    this.saveBest();
+  }
+
+  private beginWave(): void {
+    if (this.session.role === "client") {
+      this.phase = "playing";
+      this.between = false;
+      return;
+    }
+    this.wave += 1;
+    this.between = false;
+    this.breakLeft = 0;
+    this.queue = planWave(this.wave);
+    this.phase = "playing";
+    this.spawnT = 0.15;
+    this.audio.wave();
+    this.hud.syncTally(this.wave);
+    this.saveBest();
+  }
+
+  private pumpSpawns(dt: number): void {
+    if (!this.map) return;
+    this.spawnT -= dt;
+    const alive = this.enemies.filter((e) => e.alive).length;
+    if (this.spawnT > 0 || !this.queue.length || alive >= 8) return;
+    const kind = this.queue.shift()!;
+    const boss = kind === "chud" || kind === "nyx";
+    if (boss || !this.windows.length) {
+      const spot = boss ? this.map.bossSpawn : this.pickSpawn();
+      const e = createEnemy(kind, this.wave, spot.x, spot.z);
+      e.gateId = -1;
+      this.addEnemy(e);
+    } else {
+      const gate = this.pickGate();
+      const n = this.enemies.filter((en) => en.alive && en.gateId === gate.id).length;
+      const ox = gate.outX + (gate.axis === "x" ? (n - 1) * 0.62 : 0);
+      const oz = gate.outZ + (gate.axis === "z" ? (n - 1) * 0.62 : 0);
+      const e = createEnemy(kind, this.wave, ox, oz);
+      e.outX = ox;
+      e.outZ = oz;
+      e.inX = gate.inX;
+      e.inZ = gate.inZ;
+      e.gateId = gate.id;
+      e.state = "breach";
+      e.y = 0;
+      e.group.scale.setScalar(1);
+      this.addEnemy(e);
+    }
+    if (boss) {
+      this.audio.boss();
+      this.hud.toast(kind === "chud" ? "The Chud waddles in. Jump the slam." : "Nyx dropped in. Keep your distance.");
+    }
+    this.spawnT = boss ? 0.4 : 0.68;
+  }
+
+  private pickSpawn(): { x: number; z: number } {
+    const spots = [...(this.map?.spawns ?? [{ x: 0, z: 0 }])].sort((a, b) => {
+      const da = Math.hypot(a.x - this.player.x, a.z - this.player.z);
+      const db = Math.hypot(b.x - this.player.x, b.z - this.player.z);
+      return db - da;
+    });
+    for (const s of spots) {
+      if (Math.hypot(s.x - this.player.x, s.z - this.player.z) < 7) continue;
+      if (this.map && overlaps(s.x, s.z, 0.7, this.map.colliders)) continue;
+      return s;
+    }
+    return spots[0];
+  }
+
+  private separate(): void {
+    const list = this.enemies.filter((e) => e.alive && e.state !== "leap");
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        const a = list[i];
+        const b = list[j];
+        let dx = b.x - a.x;
+        let dz = b.z - a.z;
+        let d = Math.hypot(dx, dz);
+        const min = (a.radius + b.radius) * 0.82;
+        if (d < 0.0001) {
+          a.x += 0.04;
+          continue;
+        }
+        if (d < min) {
+          const push = (min - d) * 0.5;
+          dx /= d;
+          dz /= d;
+          a.x -= dx * push;
+          a.z -= dz * push;
+          b.x += dx * push;
+          b.z += dz * push;
+        }
+      }
+    }
+    if (!this.map) return;
+    for (const e of list) this.shove(e);
+  }
+
+  private shove(e: Enemy): void {
+    if (!this.map || !overlaps(e.x, e.z, e.radius * 0.75, this.map.colliders)) return;
+    for (let ring = 0.25; ring <= 2.2; ring += 0.25) {
+      for (let a = 0; a < 8; a++) {
+        const ang = (a / 8) * Math.PI * 2;
+        const nx = e.x + Math.cos(ang) * ring;
+        const nz = e.z + Math.sin(ang) * ring;
+        if (!overlaps(nx, nz, e.radius * 0.75, this.map.colliders)) {
+          e.x = nx;
+          e.z = nz;
+          return;
+        }
+      }
+    }
+  }
+
+  private updateWorld(dt: number): void {
+    const slow = this.player.slowT > 0 || this.guestSlow > 0 ? 0.38 : 1;
+    for (const p of this.projs) {
+      if (p.dead) continue;
+      const sdt = p.slowable ? dt * slow : dt;
+      p.vy -= 14 * sdt;
+      const nx = p.x + p.vx * sdt;
+      const ny = p.y + p.vy * sdt;
+      const nz = p.z + p.vz * sdt;
+      p.life -= sdt;
+      const hitWall = this.map ? overlaps(nx, nz, 0.2, this.map.colliders) && ny < 2.4 : false;
+      const hitGround = ny <= 0.16;
+      if ((hitWall || hitGround || p.life <= 0) && p.kind === "grenade" && p.bounces < 1 && p.life > 0) {
+        p.bounces += 1;
+        p.vx *= -0.42;
+        p.vz *= -0.42;
+        p.vy = Math.abs(p.vy) * 0.5;
+        p.y = Math.max(0.2, p.y);
+      } else if (hitWall || hitGround || p.life <= 0) {
+        this.detonate(p);
+      } else {
+        p.x = nx;
+        p.y = ny;
+        p.z = nz;
+        if (p.kind === "throw") {
+          for (const body of this.livingPlayers()) {
+            const d = Math.hypot(p.x - body.x, p.z - body.z);
+            if (d < 0.75 && Math.abs(p.y - (body.y + 1.05)) < 1.2) {
+              this.hurtBody(body.id, p.damage, p.vx * 0.25, p.vz * 0.25);
+              this.detonate(p);
+              break;
+            }
+          }
+        }
+      }
+      p.mesh.position.set(p.x, p.y, p.z);
+    }
+    this.projs = this.projs.filter((p) => {
+      if (!p.dead) return true;
+      p.mesh.removeFromParent();
+      (p.mesh.material as THREE.Material).dispose();
+      return false;
+    });
+
+    for (const s of this.shocks) {
+      s.r += s.speed * dt;
+      s.mesh.position.set(s.x, 0.08, s.z);
+      s.mesh.scale.setScalar(Math.max(0.2, s.r));
+      (s.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - s.r / s.maxR);
+      if (s.fromBoss) {
+        for (const body of this.livingPlayers()) {
+          if (s.hitIds.has(body.id) || body.y > 0.75) continue;
+          const dx = body.x - s.x;
+          const dz = body.z - s.z;
+          const d = Math.hypot(dx, dz);
+          if (Math.abs(d - s.r) < 0.9) {
+            s.hitIds.add(body.id);
+            const len = d || 1;
+            this.hurtBody(body.id, s.damage, (dx / len) * 9, (dz / len) * 9);
+          }
+        }
+      }
+    }
+    this.shocks = this.shocks.filter((s) => {
+      if (s.r < s.maxR) return true;
+      s.mesh.removeFromParent();
+      (s.mesh.material as THREE.Material).dispose();
+      return false;
+    });
+
+    for (const c of this.coins) {
+      c.age += dt;
+      c.mesh.rotation.y += dt * 4;
+      if (c.age > 0.28) {
+        const dx = this.player.x - c.x;
+        const dz = this.player.z - c.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 1.15) {
+          this.coinsN += c.value;
+          this.audio.coin();
+          c.age = -100;
+          continue;
+        }
+        const sp = 8 + Math.max(0, 16 - d);
+        c.x += (dx / (d || 1)) * sp * dt;
+        c.z += (dz / (d || 1)) * sp * dt;
+      }
+      c.y = 0.45 + Math.sin(this.time * 5 + c.age) * 0.06;
+      c.mesh.position.set(c.x, c.y, c.z);
+    }
+    this.coins = this.coins.filter((c) => {
+      if (c.age > -50) return true;
+      c.mesh.removeFromParent();
+      return false;
+    });
+
+    for (const b of this.bits) {
+      if (b.life <= 0) continue;
+      b.life -= dt;
+      b.vy -= 12 * dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.z += b.vz * dt;
+      if (b.y < 0.05) {
+        b.y = 0.05;
+        b.vy *= -0.3;
+      }
+      b.mesh.position.set(b.x, b.y, b.z);
+      const k = Math.max(0, b.life / b.max);
+      b.mesh.scale.setScalar(0.15 + k * 0.25);
+      b.mesh.visible = b.life > 0;
+    }
+    for (const t of this.tracers) {
+      t.life -= dt;
+      t.line.visible = t.life > 0;
+    }
+  }
+
+  private detonate(p: Proj): void {
+    if (p.dead) return;
+    p.dead = true;
+    if (p.kind === "grenade") {
+      for (const e of this.enemies) {
+        if (!e.alive) continue;
+        const d = Math.hypot(e.x - p.x, e.z - p.z);
+        if (d < 4.5) {
+          this.damageEnemy(e, p.damage * (1 - d / 5), p.credit);
+          const push = 2.2 * (1 - d / 5);
+          const len = d || 1;
+          const nx = e.x + ((e.x - p.x) / len) * push;
+          const nz = e.z + ((e.z - p.z) / len) * push;
+          if (!this.map || !overlaps(nx, nz, e.radius * 0.7, this.map.colliders)) {
+            e.x = nx;
+            e.z = nz;
+          }
+        }
+      }
+      this.audio.explode();
+      this.shake = Math.min(1, this.shake + 0.4);
+      this.burst(p.x, Math.max(0.3, p.y), p.z, 0xffb703, 12);
+    } else {
+      this.burst(p.x, Math.max(0.2, p.y), p.z, 0xc47a3a, 5);
+    }
+  }
+
+  private useAbility(id: AbilityId): void {
+    if (this.build.abilities[id] <= 0) return;
+    if (this.player.cd[id] > 0) return;
+    this.player.cd[id] = abilityCooldown(this.build, id);
+    if (id === "dash") {
+      const mv = this.input.pollMove();
+      let mx = mv.x;
+      let my = mv.y;
+      if (Math.hypot(mx, my) < 0.2) my = 1;
+      const fx = -Math.sin(this.player.yaw);
+      const fz = -Math.cos(this.player.yaw);
+      const rx = Math.cos(this.player.yaw);
+      const rz = -Math.sin(this.player.yaw);
+      const dx = fx * my + rx * mx;
+      const dz = fz * my + rz * mx;
+      const len = Math.hypot(dx, dz) || 1;
+      this.player.dashX = dx / len;
+      this.player.dashZ = dz / len;
+      this.player.dashT = 0.18;
+      this.player.invuln = Math.max(this.player.invuln, 0.16);
+      this.audio.dash();
+    } else if (id === "grenade") {
+      this.camera.getWorldDirection(_aim);
+      this.spawnProj({
+        x: this.camera.position.x + _aim.x * 0.5,
+        y: this.camera.position.y + _aim.y * 0.5,
+        z: this.camera.position.z + _aim.z * 0.5,
+        vx: _aim.x * 15,
+        vy: _aim.y * 15 + 3.2,
+        vz: _aim.z * 15,
+        damage: grenadeDamage(this.build),
+        kind: "grenade",
+        slowable: false,
+        life: 1.35,
+      });
+    } else if (id === "slow") {
+      this.player.slowT = slowDuration(this.build);
+      this.audio.dash();
+    } else {
+      const radius = shockRadius(this.build);
+      const dmg = shockDamage(this.build);
+      for (const e of this.enemies) {
+        if (!e.alive) continue;
+        const d = Math.hypot(e.x - this.player.x, e.z - this.player.z);
+        if (d < radius) {
+          this.damageEnemy(e, dmg * (1 - d / (radius + 0.01)));
+          const len = d || 1;
+          const nx = e.x + ((e.x - this.player.x) / len) * 2.4;
+          const nz = e.z + ((e.z - this.player.z) / len) * 2.4;
+          if (!this.map || !overlaps(nx, nz, e.radius * 0.7, this.map.colliders)) {
+            e.x = nx;
+            e.z = nz;
+          }
+        }
+      }
+      this.spawnShock(this.player.x, this.player.z, radius, 0x7dfff0, false, 0, 18);
+      this.audio.explode();
+      this.shake = Math.min(1, this.shake + 0.35);
+    }
+  }
+
+  private worldApi(target: { id: string; x: number; y: number; z: number }) {
+    return {
+      playerX: target.x,
+      playerY: target.y,
+      playerZ: target.z,
+      time: this.time,
+      colliders: this.worldColliders(),
+      damagePlayer: (amount: number, kx: number, kz: number) => this.hurtBody(target.id, amount, kx, kz),
+      slowPlayer: (seconds: number) => {
+        if (target.id === "host") this.player.slowDebuff = Math.max(this.player.slowDebuff, seconds);
+      },
+      throwProjectile: (x: number, y: number, z: number, damage: number) => {
+        const dx = target.x - x;
+        const dz = target.z - z;
+        const dist = Math.hypot(dx, dz) || 1;
+        const speed = 12;
+        const t = dist / speed;
+        const vy = (1.05 + target.y - y) / t + 0.5 * 14 * t;
+        this.spawnProj({
+          x,
+          y,
+          z,
+          vx: (dx / dist) * speed,
+          vy,
+          vz: (dz / dist) * speed,
+          damage,
+          kind: "throw",
+          slowable: true,
+          life: 2.6,
+        });
+      },
+      bossShock: (x: number, z: number, damage: number) => {
+        this.spawnShock(x, z, 13.5, 0xff7a2a, true, damage, 10);
+        this.audio.explode();
+        this.shake = Math.min(1, this.shake + 0.5);
+      },
+      findPath: (x: number, z: number, tx: number, tz: number) => (this.nav ? findPath(this.nav, x, z, tx, tz) : [{ x: tx, z: tz }]),
+      gateBoards: (id: number) => this.windows.find((w) => w.id === id)?.boards ?? 0,
+      ripBoard: (id: number) => this.ripBoard(id),
+      gateBusy: (id: number, self: Enemy) => this.enemies.some((e) => e !== self && e.alive && e.gateId === id && e.state === "tearing"),
+    };
+  }
+
+  private livingPlayers(): { id: string; x: number; y: number; z: number }[] {
+    const list: { id: string; x: number; y: number; z: number }[] = [];
+    if (!this.hostDown) list.push({ id: "host", x: this.player.x, y: this.player.y, z: this.player.z });
+    for (const remote of this.session.remotes.values()) {
+      if (!remote.down) list.push({ id: remote.id, x: remote.x, y: remote.y, z: remote.z });
+    }
+    if (!list.length) list.push({ id: "host", x: this.player.x, y: this.player.y, z: this.player.z });
+    return list;
+  }
+
+  private nearestLiving(x: number, z: number): { id: string; x: number; y: number; z: number } {
+    const list = this.livingPlayers();
+    list.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
+    return list[0];
+  }
+
+  private grantWaveBonus(): void {
+    const amount = 100 + 25 * Math.max(1, this.wave);
+    this.waveBonus = { wave: this.wave, amount };
+    this.coinsN += amount;
+    this.hud.toast(`+${amount} Wave Bonus`);
+    this.audio.coin();
+    for (const remote of this.session.remotes.values()) remote.coins += amount;
+  }
+
+  private hurtBody(id: string, amount: number, kx = 0, kz = 0): void {
+    if (id !== "host") {
+      this.hurtRemote(id, amount);
+      return;
+    }
+    this.damagePlayer(amount, kx, kz);
+  }
+
+  damagePlayer(amount: number, kx = 0, kz = 0): void {
+    if (this.god || this.player.invuln > 0 || this.player.hp <= 0 || this.hostDown || this.phase === "gameover") return;
+    this.player.hp -= amount;
+    this.player.invuln = 0.48;
+    this.player.regenDelay = 4.2;
+    this.player.kx += kx;
+    this.player.kz += kz;
+    this.shake = Math.min(1, this.shake + 0.5);
+    this.audio.hurt();
+    this.hud.hurt();
+    if (this.player.hp <= 0) {
+      this.player.hp = 0;
+      if (this.session.role === "host" && this.someoneElseUp()) {
+        this.hostDown = true;
+      } else if (this.session.role !== "client") {
+        this.gameOver();
+      }
+    }
+  }
+
+  private gameOver(): void {
+    this.phase = "gameover";
+    this.overlay = null;
+    this.input.fireHeld = false;
+    const fresh = this.saveBest();
+    this.hud.closeShop();
+    this.hud.closeCase();
+    this.hud.showOver({
+      wave: this.wave,
+      kills: this.kills,
+      coins: this.coinsN,
+      best: this.mapId ? this.best(this.mapId) : this.wave,
+      fresh,
+    });
+    this.audio.hurt();
+    clearSave();
+  }
+
+  private tryShop(): void {
+    if (this.overlay === "shop") {
+      this.closeShop();
+      return;
+    }
+    if (this.overlay === "case" || this.phase === "menu" || this.phase === "gameover") return;
+    this.openShop();
+  }
+
+  private openShop(): void {
+    if (this.phase === "menu" || this.phase === "gameover" || this.overlay === "case") return;
+    this.overlay = "shop";
+    this.input.fireHeld = false;
+    this.hud.openShop(this.shopModel());
+    this.audio.ui();
+  }
+
+  closeShop(): void {
+    if (this.overlay !== "shop") return;
+    this.overlay = null;
+    this.hud.closeShop();
+  }
+
+  private onEscape(): void {
+    if (this.overlay === "case") {
+      if (this.applied) this.closeCase();
+      else this.hud.skipCase();
+      return;
+    }
+    if (this.overlay === "shop") this.closeShop();
+  }
+
+  buy(caseId: string): void {
+    if (this.overlay === "case") return;
+    const crate = CASES.find((c) => c.id === caseId);
+    if (!crate) return;
+    if (this.coinsN < crate.price) {
+      this.hud.toast("Not enough coins.");
+      this.audio.empty();
+      return;
+    }
+    this.coinsN -= crate.price;
+    const forced = this.forced ? rewardById(this.forced) : undefined;
+    const reward = forced ?? rollReward(crate.id);
+    this.pending = reward;
+    this.applied = false;
+    this.overlay = "case";
+    this.input.fireHeld = false;
+    const strip = rollStrip(crate.id, reward, WIN_INDEX, 48);
+    this.audio.unlock();
+    this.hud.playCase({
+      title: crate.name,
+      cards: strip.map((r) => ({ name: r.name, rarity: r.rarity, blurb: r.blurb })),
+      winIndex: WIN_INDEX,
+      onTick: () => this.audio.tick(),
+      onDone: () => this.finishCase(),
+    });
+    this.hud.refreshShop(this.shopModel());
+  }
+
+  finishCase(): void {
+    if (!this.pending || this.applied) return;
+    this.applied = true;
+    const result = applyReward(this.build, this.pending);
+    this.player.maxHp = this.build.maxHp;
+    this.player.hp = Math.min(this.player.maxHp, this.player.hp + result.hpGain);
+    this.refillMags();
+    this.lastDetail = result.detail;
+    if (result.unlock) this.equip(result.unlock, false);
+    this.hud.showCaseResult(result.detail, this.pending.rarity);
+    this.hud.toast(result.detail);
+    this.audio.fanfare(this.pending.rarity);
+  }
+
+  closeCase(): void {
+    this.hud.closeCase();
+    this.overlay = "shop";
+    this.hud.openShop(this.shopModel());
+  }
+
+  shopNext(): void {
+    if (!this.between && this.phase !== "countdown") return;
+    this.closeShop();
+    this.hud.closeCase();
+    this.overlay = null;
+    this.beginWave();
+  }
+
+  private shopModel(): ShopModel {
+    const afford: Record<string, boolean> = {};
+    for (const c of CASES) afford[c.id] = this.coinsN >= c.price;
+    const lines = describeBuild(this.build);
+    return {
+      coins: this.coinsN,
+      afford,
+      owned: lines,
+      loadout: lines.filter((l) => l.includes("dmg") || l.startsWith("Max") || l.startsWith("Sidearm") || l.startsWith("Spray") || l.startsWith("Scatter") || l.startsWith("Marksman") || l.includes("level")),
+      canSkip: false,
+    };
+  }
+
+  private hudState(): HudState {
+    const gun = computeGun(this.build, this.player.weapon);
+    const boss = this.enemies.find((e) => e.alive && e.boss);
+    const ids: AbilityId[] = ["dash", "grenade", "slow", "shock"];
+    return {
+      hp: this.player.hp,
+      maxHp: this.player.maxHp,
+      wave: Math.max(1, this.wave),
+      left: this.queue.length + this.enemies.filter((e) => e.alive).length,
+      coins: this.coinsN,
+      mag: this.player.mags[gun.id] ?? 0,
+      magSize: gun.mag,
+      reload: this.player.reloadT > 0 ? this.player.reloadT / Math.max(0.01, this.player.reloadDur) : 0,
+      gunName: gun.name,
+      guns: WEAPON_ORDER.filter((id) => this.build.guns[id].owned).map((id) => ({
+        name: WEAPONS[id].name,
+        active: id === this.player.weapon,
+      })),
+      boss: boss ? { name: boss.name, hp: Math.max(0, boss.hp), max: boss.maxHp } : null,
+      abilities: ids.map((id) => ({
+        id,
+        owned: this.build.abilities[id] > 0,
+        pct: this.build.abilities[id] > 0 ? this.player.cd[id] / abilityCooldown(this.build, id) : 0,
+      })),
+      prompt: "",
+      breakLeft: this.between ? Math.max(0, this.breakLeft) : 0,
+      autofire: this.autofire,
+      repairLabel: this.repairLabel(),
+      reviveLabel: this.reviveLabel(),
+      intermission: null,
+      slow: this.player.slowT > 0,
+    };
+  }
+
+  private distToShop(): number {
+    if (!this.map) return 999;
+    return Math.hypot(this.player.x - this.map.shop.x, this.player.z - this.map.shop.z);
+  }
+
+  private startReload(gun: ReturnType<typeof computeGun>): void {
+    if (this.player.reloadT > 0) return;
+    this.player.reloadT = gun.reload;
+    this.player.reloadDur = gun.reload;
+    this.audio.reload();
+  }
+
+  private refillMags(): void {
+    for (const id of WEAPON_ORDER) {
+      if (!this.build.guns[id].owned) continue;
+      this.player.mags[id] = computeGun(this.build, id).mag;
+    }
+  }
+
+  private selectSlot(n: number): void {
+    const id = WEAPON_ORDER[n - 1];
+    if (!id) return;
+    if (!this.build.guns[id].owned) {
+      this.hud.toast(`${WEAPONS[id].name} is still in a crate`);
+      return;
+    }
+    this.equip(id, false);
+  }
+
+  private cycleWeapon(): void {
+    const owned = WEAPON_ORDER.filter((id) => this.build.guns[id].owned);
+    const i = owned.indexOf(this.player.weapon);
+    this.equip(owned[(i + 1) % owned.length], false);
+  }
+
+  private equip(id: WeaponId, silent: boolean): void {
+    if (!this.build.guns[id].owned) return;
+    if (this.view) {
+      this.camera.remove(this.view.root);
+      this.view.dispose();
+    }
+    this.view = buildGun(id, this.folkId);
+    this.camera.add(this.view.root);
+    this.player.weapon = id;
+    this.player.reloadT = 0;
+    if ((this.player.mags[id] ?? 0) <= 0) this.player.mags[id] = computeGun(this.build, id).mag;
+    if (!silent) {
+      this.hud.toast(WEAPONS[id].name);
+      this.audio.ui();
+    }
+  }
+
+  private makePlayer(): Player {
+    const mags = {} as Record<WeaponId, number>;
+    for (const id of WEAPON_ORDER) mags[id] = WEAPONS[id].mag;
+    return {
+      x: 0,
+      y: 0,
+      z: 0,
+      yaw: 0,
+      pitch: -0.1,
+      vy: 0,
+      kx: 0,
+      kz: 0,
+      hp: 100,
+      maxHp: 100,
+      invuln: 0,
+      regenDelay: 0,
+      slowT: 0,
+      slowDebuff: 0,
+      dashT: 0,
+      dashX: 0,
+      dashZ: 1,
+      weapon: "sidearm",
+      mags,
+      reloadT: 0,
+      reloadDur: 1,
+      shotT: 0,
+      cd: { dash: 0, grenade: 0, slow: 0, shock: 0 },
+    };
+  }
+
+  private addEnemy(e: Enemy): void {
+    if (!e.nid) e.nid = this.nextNid++;
+    this.enemies.push(e);
+    this.scene.add(e.group);
+    this.scene.add(e.bar);
+  }
+
+  private spawnProj(spec: Omit<Proj, "mesh" | "dead" | "bounces" | "credit"> & { credit?: string | null }): void {
+    const mat = new THREE.MeshBasicMaterial({ color: spec.kind === "grenade" ? 0xb6ff5c : 0xc47a3a });
+    const mesh = new THREE.Mesh(this.pebble, mat);
+    mesh.position.set(spec.x, spec.y, spec.z);
+    this.scene.add(mesh);
+    this.projs.push({ ...spec, credit: spec.credit ?? null, bounces: 0, dead: false, mesh });
+  }
+
+  private spawnShock(x: number, z: number, maxR: number, color: number, fromBoss: boolean, damage: number, speed: number): void {
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false });
+    const mesh = new THREE.Mesh(this.ringGeo, mat);
+    mesh.position.set(x, 0.08, z);
+    this.scene.add(mesh);
+    this.shocks.push({ x, z, r: 0.7, maxR, speed, damage, fromBoss, hitIds: new Set(), mesh });
+  }
+
+  private dropCoin(x: number, z: number, value: number): void {
+    const mesh = new THREE.Mesh(this.coinGeo, this.coinMat);
+    mesh.position.set(x, 0.4, z);
+    this.scene.add(mesh);
+    this.coins.push({ x, y: 0.4, z, value, age: 0, mesh });
+  }
+
+  private burst(x: number, y: number, z: number, color: number, n: number): void {
+    let left = n;
+    for (const b of this.bits) {
+      if (left <= 0) break;
+      if (b.life > 0) continue;
+      b.life = 0.35 + Math.random() * 0.25;
+      b.max = b.life;
+      b.x = x;
+      b.y = y;
+      b.z = z;
+      const ang = Math.random() * Math.PI * 2;
+      const sp = 2 + Math.random() * 4;
+      b.vx = Math.cos(ang) * sp;
+      b.vz = Math.sin(ang) * sp;
+      b.vy = 2 + Math.random() * 4;
+      b.mat.color.setHex(color);
+      b.mesh.visible = true;
+      left -= 1;
+    }
+  }
+
+  private tracer(x1: number, y1: number, z1: number, x2: number, y2: number, z2: number): void {
+    const slot = this.tracers.find((t) => t.life <= 0) ?? this.tracers[0];
+    const pos = slot.line.geometry.attributes.position as THREE.BufferAttribute;
+    pos.setXYZ(0, x1, y1, z1);
+    pos.setXYZ(1, x2, y2, z2);
+    pos.needsUpdate = true;
+    slot.life = 0.045;
+    slot.line.visible = true;
+  }
+
+  private spawnPools(): void {
+    for (let i = 0; i < 40; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      const mesh = new THREE.Mesh(this.pebble, mat);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.bits.push({ mesh, mat, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, max: 1 });
+    }
+    for (let i = 0; i < 24; i++) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(6), 3));
+      const mat = new THREE.LineBasicMaterial({ color: 0xfff3c4, transparent: true, opacity: 0.85 });
+      const line = new THREE.Line(geo, mat);
+      line.visible = false;
+      line.frustumCulled = false;
+      this.scene.add(line);
+      this.tracers.push({ line, life: 0 });
+    }
+  }
+
+  private buildDiorama(): void {
+    this.scene.background = new THREE.Color(0x241430);
+    this.scene.fog = new THREE.Fog(0x241430, 8, 22);
+    const g = new THREE.Group();
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(6.5, 24), new THREE.MeshLambertMaterial({ color: 0xe6c48a }));
+    floor.rotation.x = -Math.PI / 2;
+    floor.userData.disposable = true;
+    g.add(floor);
+    this.menuFolk = FOLK.map((look, i) => {
+      const rig = buildFolk(look.id);
+      rig.group.position.set(4.05 + i * 0.82, 0, 0.15);
+      g.add(rig.group);
+      return rig;
+    });
+    const hemi = new THREE.HemisphereLight(0xfff1dc, 0x8d6248, 1.45);
+    const sun = new THREE.DirectionalLight(0xfff6e8, 2.4);
+    sun.position.set(4, 8, 5);
+    g.add(hemi, sun);
+    this.scene.add(g);
+    this.menuGroup = g;
+    this.camera.position.set(4.2, 1.38, 3.45);
+    this.camera.lookAt(4.2, 0.78, 0);
+  }
+
+  private animateMenu(dt: number): void {
+    this.time += dt;
+    for (const rig of this.menuFolk) poseFolk(rig, this.time + rig.group.position.x, { moving: true, airborne: false, down: false });
+    this.camera.position.set(4.2 + Math.sin(this.time * 0.25) * 0.06, 1.38, 3.45);
+    this.camera.lookAt(4.2, 0.78, 0);
+  }
+
+  private clearWorld(): void {
+    for (const e of this.enemies) disposeEnemy(e);
+    for (const rig of this.menuFolk) disposeFolk(rig);
+    this.enemies = [];
+    this.menuFolk = [];
+    if (this.menuGroup) {
+      this.menuGroup.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.isMesh && mesh.userData.disposable) {
+          mesh.geometry.dispose();
+          const mat = mesh.material as THREE.Material;
+          mat.dispose();
+        }
+      });
+      this.scene.remove(this.menuGroup);
+      this.menuGroup = null;
+    }
+    if (this.map) {
+      disposeMap(this.map);
+      this.map = null;
+    }
+    for (const p of this.projs) {
+      p.mesh.removeFromParent();
+      (p.mesh.material as THREE.Material).dispose();
+    }
+    for (const s of this.shocks) {
+      s.mesh.removeFromParent();
+      (s.mesh.material as THREE.Material).dispose();
+    }
+    for (const c of this.coins) c.mesh.removeFromParent();
+    this.projs = [];
+    this.shocks = [];
+    this.coins = [];
+    this.queue = [];
+    this.clearWindows();
+    this.nav = null;
+    this.between = false;
+    this.mapId = null;
+  }
+
+  private clearMobs(): void {
+    for (const e of this.enemies) disposeEnemy(e);
+    this.enemies = [];
+  }
+
+  private render(): void {
+    if (this.composer && this.phase !== "menu") this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
+  }
+
+  setSensitivity(v: number): void {
+    this.sensitivity = THREE.MathUtils.clamp(Number.isFinite(v) ? v : 0.65, 0.3, 1.8);
+    this.hud.setSensitivity(this.sensitivity);
+  }
+
+  setLookSensitivity(v: number): void {
+    this.lookSensitivity = THREE.MathUtils.clamp(Number.isFinite(v) ? v : 1, 0.35, 2.4);
+    this.hud.setLookSensitivity(this.lookSensitivity);
+  }
+
+  saveRun(): void {
+    if (this.phase === "gameover") return;
+    const hosting = this.session.role === "host" && !!this.session.code;
+    if (this.phase === "menu" && !hosting) return;
+    if (!this.mapId && !hosting) return;
+    const save: RunSave = {
+      v: 1,
+      map: this.mapId,
+      wave: Math.max(1, this.wave),
+      coins: this.coinsN,
+      kills: this.kills,
+      between: this.between,
+      breakLeft: this.breakLeft,
+      build: this.build,
+      hp: this.player.hp,
+      maxHp: this.player.maxHp,
+      weapon: this.player.weapon,
+      mags: { ...this.player.mags },
+      x: this.player.x,
+      y: this.player.y,
+      z: this.player.z,
+      yaw: this.player.yaw,
+      pitch: this.player.pitch,
+      windows: this.windows.map((w) => ({ id: w.id, boards: w.boards })),
+      folk: this.folkId,
+      name: this.session.name,
+      room: hosting ? this.session.code : null,
+      settings: { aim: this.sensitivity, look: this.lookSensitivity, muted: this.audio.muted },
+      savedAt: Date.now(),
+    };
+    storeSave(save);
+  }
+
+  async continueRun(): Promise<void> {
+    const save = loadSave();
+    if (!save) return;
+    if (save.settings) {
+      this.setSensitivity(save.settings.aim);
+      this.setLookSensitivity(save.settings.look);
+      if (save.settings.muted !== this.audio.muted) this.toggleMute();
+    }
+    this.setFolk(save.folk);
+    if (save.room && this.session.code !== save.room) await this.hostCoop(save.name || "Host", save.room);
+    if (!save.map) return;
+    this.startMap(save.map, { wave: save.between ? save.wave : Math.max(1, save.wave), coins: save.coins, instant: !save.between });
+    this.build = save.build;
+    this.player.maxHp = save.build.maxHp;
+    this.player.hp = Math.min(save.build.maxHp, Math.max(1, save.hp));
+    this.player.x = save.x;
+    this.player.y = save.y;
+    this.player.z = save.z;
+    this.player.yaw = save.yaw;
+    this.player.pitch = save.pitch;
+    this.kills = save.kills;
+    for (const id of WEAPON_ORDER) {
+      if (save.mags[id] !== undefined) this.player.mags[id] = save.mags[id] ?? this.player.mags[id];
+    }
+    if (save.build.guns[save.weapon]?.owned) this.equip(save.weapon, true);
+    for (const gate of this.windows) {
+      const next = save.windows.find((w) => w.id === gate.id);
+      if (!next) continue;
+      gate.boards = Math.max(0, Math.min(gate.maxBoards, next.boards));
+      this.refreshBoards(gate);
+    }
+    this.rebuildNav();
+    if (save.between) {
+      this.wave = save.wave;
+      this.between = true;
+      this.breakLeft = save.breakLeft || 15;
+      this.phase = "playing";
+      this.queue = [];
+      this.hud.syncTally(this.wave);
+    }
+    this.saveRun();
+  }
+
+  setFolk(id: string): void {
+    this.folkId = folkById(id).id;
+    this.session.folk = this.folkId;
+    localStorage.setItem("furry-front-folk", this.folkId);
+    this.hud.markFolk(this.folkId);
+    if (this.view && this.phase !== "menu") this.equip(this.player.weapon, true);
+  }
+
+  private applyQuality(): void {
+    const touch = wantsTouchUi();
+    const q = resolveQuality("high", false);
+    this.dprCap = touch ? 1.3 : q.dpr;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = q.exposure;
+    if (!q.bloom && !q.vignette) {
+      this.composer = null;
+      this.bloom = null;
+      this.vignette = null;
+    } else {
+      const composer = new EffectComposer(this.renderer);
+      composer.addPass(new RenderPass(this.scene, this.camera));
+      if (q.bloom) {
+        const bloom = new UnrealBloomPass(new THREE.Vector2(320, 180), q.bloomStrength, 0.45, 0.86);
+        composer.addPass(bloom);
+        this.bloom = bloom;
+      } else this.bloom = null;
+      if (q.vignette) {
+        const pass = new ShaderPass({
+          uniforms: { tDiffuse: { value: null }, uStrength: { value: 0.85 } },
+          vertexShader: "varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }",
+          fragmentShader:
+            "uniform sampler2D tDiffuse; uniform float uStrength; varying vec2 vUv; void main(){ vec4 c=texture2D(tDiffuse,vUv); float d=distance(vUv,vec2(0.5)); c.rgb*=smoothstep(0.9,0.25,d*uStrength); gl_FragColor=c; }",
+        });
+        composer.addPass(pass);
+        this.vignette = pass;
+      } else this.vignette = null;
+      this.composer = composer;
+    }
+    this.resize();
+  }
+
+  private aimAssist(dt: number): void {
+    if (!this.enemies.some((e) => e.alive && e.state !== "breach" && e.state !== "tearing")) return;
+    const cp = Math.cos(this.player.pitch);
+    const fx = -Math.sin(this.player.yaw) * cp;
+    const fy = Math.sin(this.player.pitch);
+    const fz = -Math.cos(this.player.yaw) * cp;
+    let best = 0.16;
+    let yaw = this.player.yaw;
+    let pitch = this.player.pitch;
+    const ox = this.player.x;
+    const oy = this.player.y + 1.55;
+    const oz = this.player.z;
+    for (const e of this.enemies) {
+      if (!e.alive || e.state === "breach" || e.state === "tearing") continue;
+      const dx = e.x - ox;
+      const dy = e.y + e.height * 0.55 - oy;
+      const dz = e.z - oz;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist > 26 || dist < 0.4) continue;
+      const inv = 1 / dist;
+      const dot = fx * dx * inv + fy * dy * inv + fz * dz * inv;
+      const ang = Math.acos(THREE.MathUtils.clamp(dot, -1, 1));
+      if (ang < best) {
+        const wall = this.map ? firstWall(ox, oy, oz, dx * inv, dy * inv, dz * inv, this.map.colliders, dist) : dist;
+        if (wall < dist - 0.3) continue;
+        best = ang;
+        yaw = Math.atan2(-dx, -dz);
+        pitch = Math.atan2(dy, Math.hypot(dx, dz));
+      }
+    }
+    if (best < 0.16 && (this.input.aimHeld || this.input.fireHeld)) {
+      const k = 1 - Math.exp(-dt * 6);
+      this.player.yaw = lerpAngle(this.player.yaw, yaw, k);
+      this.player.pitch = THREE.MathUtils.lerp(this.player.pitch, pitch, k);
+    }
+  }
+
+  private updateRepair(dt: number): void {
+    const holding = this.repairArmed || this.input.repairHeld;
+    if (!holding || !this.map || this.session.role === "client") {
+      if (!holding) this.repairT = 0;
+      return;
+    }
+    const gate = this.nearestRepairable();
+    if (!gate) {
+      this.repairArmed = false;
+      this.repairT = 0;
+      return;
+    }
+    this.repairT += dt;
+    if (this.repairT >= 0.48) {
+      this.repairT = 0;
+      gate.boards = Math.min(gate.maxBoards, gate.boards + 1);
+      this.coinsN += 10;
+      this.audio.coin();
+      this.refreshBoards(gate);
+      this.rebuildNav();
+      for (const e of this.enemies) e.pathCd = 0;
+    }
+  }
+
+  private repairLabel(): string {
+    if (this.hostDown) return "";
+    const gate = this.nearestRepairable();
+    if (!gate) {
+      this.repairArmed = false;
+      return "";
+    }
+    return this.repairArmed ? "Rebuilding…" : "Rebuild +10";
+  }
+
+  private reviveLabel(): string {
+    if (this.hostDown) return "";
+    const people = this.session.role === "client" ? this.lastPlayers : [...this.session.remotes.values()];
+    for (const person of people) {
+      if (person.id === this.session.localId) continue;
+      if (!person.down) continue;
+      if (Math.hypot(person.x - this.player.x, person.z - this.player.z) < 2.3) return "Revive";
+    }
+    return "";
+  }
+
+  private nearestRepairable(): LiveWindow | null {
+    let best: LiveWindow | null = null;
+    let bestD = 2.5;
+    for (const w of this.windows) {
+      if (w.boards >= w.maxBoards) continue;
+      const d = Math.hypot(this.player.x - w.inX, this.player.z - w.inZ);
+      if (d < bestD) {
+        bestD = d;
+        best = w;
+      }
+    }
+    return best;
+  }
+
+  private buildWindows(): void {
+    this.clearWindows();
+    if (!this.map) return;
+    this.windows = this.map.windows.map((def) => this.makeWindow(def));
+  }
+
+  private makeWindow(def: WindowDef): LiveWindow {
+    const group = new THREE.Group();
+    const planks: THREE.Mesh[] = [];
+    const mat = new THREE.MeshLambertMaterial({ color: 0xc48945 });
+    for (let i = 0; i < def.maxBoards; i++) {
+      const alongX = def.axis === "x";
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(alongX ? def.width * 0.9 : 0.16, 0.2, alongX ? 0.16 : def.width * 0.9),
+        mat,
+      );
+      const tilt = (i - (def.maxBoards - 1) / 2) * 0.025;
+      mesh.position.set(def.x, 0.42 + i * 0.36, def.z);
+      mesh.rotation.y = tilt;
+      mesh.rotation.z = (i % 2 === 0 ? 0.02 : -0.02);
+      group.add(mesh);
+      planks.push(mesh);
+    }
+    this.scene.add(group);
+    const half = def.width / 2;
+    const blocker: Collider =
+      def.axis === "x"
+        ? { type: "aabb", minX: def.x - half, maxX: def.x + half, minY: 0, maxY: 2.4, minZ: def.z - 0.42, maxZ: def.z + 0.42 }
+        : { type: "aabb", minX: def.x - 0.42, maxX: def.x + 0.42, minY: 0, maxY: 2.4, minZ: def.z - half, maxZ: def.z + half };
+    return { ...def, boards: def.maxBoards, group, planks, blocker };
+  }
+
+  private refreshBoards(w: LiveWindow): void {
+    w.planks.forEach((mesh, i) => {
+      mesh.visible = i < w.boards;
+    });
+  }
+
+  private ripBoard(id: number): void {
+    const gate = this.windows.find((w) => w.id === id);
+    if (!gate || gate.boards <= 0) return;
+    gate.boards -= 1;
+    this.refreshBoards(gate);
+    this.burst(gate.x, 1, gate.z, 0xc48945, 4);
+    this.audio.hit();
+    this.rebuildNav();
+    for (const e of this.enemies) e.pathCd = 0;
+  }
+
+  private clearWindows(): void {
+    for (const w of this.windows) {
+      w.group.removeFromParent();
+      w.planks.forEach((m) => m.geometry.dispose());
+    }
+    this.windows = [];
+  }
+
+  private worldColliders(): Collider[] {
+    const extra = this.windows.filter((w) => w.boards > 0).map((w) => w.blocker);
+    return [...(this.map?.colliders ?? []), ...extra];
+  }
+
+  private rebuildNav(): void {
+    if (!this.map) {
+      this.nav = null;
+      return;
+    }
+    const b = this.map.bounds;
+    this.nav = buildNav(this.worldColliders(), b.minX, b.maxX, b.minZ, b.maxZ, 0.9, 0.46);
+  }
+
+  private pickGate(): LiveWindow {
+    let best = this.windows[0];
+    let bestN = Infinity;
+    for (const w of this.windows) {
+      const n = this.enemies.filter((e) => e.alive && e.gateId === w.id).length;
+      if (n < bestN) {
+        best = w;
+        bestN = n;
+      }
+    }
+    return best;
+  }
+
+  private pushOutOfBarricades(): void {
+    for (const w of this.windows) {
+      if (w.boards <= 0) continue;
+      if (!overlaps(this.player.x, this.player.z, PLAYER_R * 0.92, [w.blocker])) continue;
+      const dx = w.inX - w.x;
+      const dz = w.inZ - w.z;
+      const len = Math.hypot(dx, dz) || 1;
+      for (let step = 1; step <= 10; step++) {
+        const nx = this.player.x + (dx / len) * 0.22 * step;
+        const nz = this.player.z + (dz / len) * 0.22 * step;
+        if (!overlaps(nx, nz, PLAYER_R * 0.92, [w.blocker])) {
+          this.player.x = nx;
+          this.player.z = nz;
+          break;
+        }
+      }
+    }
+  }
+
+  private threatTarget(): { id: string; x: number; y: number; z: number } {
+    const options: { id: string; x: number; y: number; z: number }[] = [];
+    if (!this.hostDown) options.push({ id: "host", x: this.player.x, y: this.player.y, z: this.player.z });
+    for (const remote of this.session.remotes.values()) {
+      if (!remote.down) options.push({ id: remote.id, x: remote.x, y: remote.y, z: remote.z });
+    }
+    if (!options.length) return { id: "host", x: this.player.x, y: this.player.y, z: this.player.z };
+    let cx = 0;
+    let cz = 0;
+    let n = 0;
+    for (const e of this.enemies) {
+      if (!e.alive) continue;
+      cx += e.x;
+      cz += e.z;
+      n += 1;
+    }
+    if (!n) return options[0];
+    cx /= n;
+    cz /= n;
+    options.sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz));
+    return options[0];
+  }
+
+  private someoneElseUp(): boolean {
+    for (const remote of this.session.remotes.values()) if (!remote.down) return true;
+    return false;
+  }
+
+  private hurtRemote(id: string, amount: number): void {
+    const remote = this.session.remotes.get(id);
+    if (!remote || remote.down) return;
+    remote.hp -= amount;
+    if (remote.hp <= 0) {
+      remote.hp = 0;
+      remote.down = true;
+      this.maybeWipe();
+    }
+  }
+
+  private maybeWipe(): void {
+    if (this.session.role !== "host") return;
+    if (this.hostDown && !this.someoneElseUp()) this.gameOver();
+  }
+
+  private clientSim(dt: number, edges: { jump: boolean; reload: boolean; dash: boolean; next: boolean; ability: AbilityId | null; slot: number | null }): void {
+    if (this.phase === "countdown") {
+      this.countT -= dt;
+      if (this.countT <= 0) this.phase = "playing";
+    }
+    if (this.phase === "playing" || this.phase === "countdown") {
+      if (edges.dash) this.useAbility("dash");
+      if (edges.ability) this.guestAbility(edges.ability);
+      this.updatePlayer(dt, edges);
+      if (!this.hostDown) this.tryFire(dt);
+    }
+  }
+
+  private guestAbility(id: AbilityId): void {
+    if (id === "dash") {
+      this.useAbility("dash");
+      return;
+    }
+    if (this.hostDown || this.build.abilities[id] <= 0 || this.player.cd[id] > 0) return;
+    this.player.cd[id] = abilityCooldown(this.build, id);
+    this.camera.getWorldDirection(_aim);
+    const mv = this.input.pollMove();
+    this.session.sendAbility({
+      id,
+      x: this.player.x,
+      y: this.player.y + 1.5,
+      z: this.player.z,
+      dx: _aim.x,
+      dy: _aim.y,
+      dz: _aim.z,
+      mx: mv.x,
+      my: mv.y,
+      damage: id === "grenade" ? grenadeDamage(this.build) : shockDamage(this.build),
+      radius: shockRadius(this.build),
+      slow: slowDuration(this.build),
+    });
+    if (id === "slow") this.audio.dash();
+    else this.audio.explode();
+  }
+
+  private bindSession(): void {
+    this.session.onStart = (map) => {
+      if (this.mapId !== map) this.startMap(map, { instant: true });
+    };
+    this.session.onSnap = (snap) => this.applySnap(snap);
+    this.session.onShot = (id, shot) => this.applyRemoteShot(id, shot);
+    this.session.onAbility = (id, ability) => this.applyGuestAbility(id, ability);
+    this.session.onHostLeft = () => {
+      this.hud.toast("Host left. The run stays on your screen, but the link is dead.");
+      this.clearCrew();
+    };
+    this.session.onRoster = () => this.hud.paintCoop(this.coopView());
+  }
+
+  private sessionTick(dt: number): void {
+    this.syncCrew(this.session.role === "client" ? [] : [...this.session.remotes.values()]);
+    if (this.session.role === "host") {
+      this.repairRemotes(dt);
+      this.tickRevive(dt);
+      this.netSendT -= dt;
+      if (this.phase !== "menu" && this.netSendT <= 0) {
+        this.netSendT = 0.09;
+        this.session.broadcast(this.packSnap());
+      }
+    } else if (this.session.role === "client" && this.phase !== "menu" && this.phase !== "gameover") {
+      this.netSendT -= dt;
+      if (this.netSendT <= 0) {
+        this.netSendT = 0.07;
+        this.session.sendMove({
+          x: this.player.x,
+          y: this.player.y,
+          z: this.player.z,
+          yaw: this.player.yaw,
+          pitch: this.player.pitch,
+          repair: this.repairArmed,
+          revive: this.reviveHeld,
+          folk: this.folkId,
+        });
+      }
+    }
+  }
+
+  private packSnap(): WorldSnap {
+    const players = [
+      {
+        id: "host",
+        name: this.session.name,
+        color: Number.parseInt(folkById(this.folkId).tag.slice(1), 16),
+        folk: this.folkId,
+        x: this.player.x,
+        y: this.player.y,
+        z: this.player.z,
+        yaw: this.player.yaw,
+        pitch: this.player.pitch,
+        hp: this.player.hp,
+        maxHp: this.player.maxHp,
+        down: this.hostDown,
+        repair: false,
+        revive: this.reviveHeld,
+        seen: 0,
+        coins: 0,
+      },
+      ...this.session.remotes.values(),
+    ];
+    return {
+      t: "snap",
+      wave: this.wave,
+      breakLeft: this.between ? this.breakLeft : 0,
+      between: this.between,
+      over: this.phase === "gameover",
+      windows: this.windows.map((w) => ({ id: w.id, boards: w.boards })),
+      enemies: this.enemies
+        .filter((e) => e.alive || e.state === "dead")
+        .map((e) => ({
+          id: e.nid,
+          kind: e.kind,
+          x: e.x,
+          y: e.y,
+          z: e.z,
+          yaw: e.yaw,
+          hp: Math.max(0, e.hp),
+          max: e.maxHp,
+          state: e.alive ? e.state : "dead",
+        })),
+      players,
+      bonusWave: this.waveBonus.wave,
+      bonus: this.waveBonus.amount,
+    };
+  }
+
+  private applySnap(snap: WorldSnap): void {
+    if (this.session.role !== "client") return;
+    this.wave = snap.wave;
+    this.between = snap.between;
+    this.breakLeft = snap.breakLeft;
+    this.hud.syncTally(Math.max(1, snap.wave));
+    for (const w of this.windows) {
+      const next = snap.windows.find((item) => item.id === w.id);
+      if (!next || next.boards === w.boards) continue;
+      if (this.repairArmed && next.boards > w.boards) {
+        this.coinsN += 10 * (next.boards - w.boards);
+        this.audio.coin();
+      }
+      w.boards = next.boards;
+      this.refreshBoards(w);
+    }
+    this.applyEnemySnap(snap.enemies);
+    const me = snap.players.find((p) => p.id === this.session.localId);
+    if (me) {
+      this.player.maxHp = me.maxHp;
+      this.player.hp = me.hp;
+      this.hostDown = me.down;
+      if (me.coins > this.purseSeen) {
+        this.coinsN += me.coins - this.purseSeen;
+        this.purseSeen = me.coins;
+        this.audio.coin();
+      }
+    }
+    if (snap.bonus > 0 && snap.bonusWave !== this.seenBonusWave) {
+      this.seenBonusWave = snap.bonusWave;
+      this.hud.toast(`+${snap.bonus} Wave Bonus`);
+    }
+    this.lastPlayers = snap.players;
+    this.syncCrew(snap.players.filter((p) => p.id !== this.session.localId));
+    if (snap.over && this.phase !== "gameover") this.gameOver();
+  }
+
+  private applyEnemySnap(list: EnemySnap[]): void {
+    const seen = new Set<number>();
+    for (const snap of list) {
+      seen.add(snap.id);
+      let enemy = this.enemies.find((e) => e.nid === snap.id);
+      if (!enemy) {
+        enemy = createEnemy(snap.kind, Math.max(1, this.wave), snap.x, snap.z);
+        enemy.nid = snap.id;
+        enemy.netPuppet = true;
+        enemy.gateId = -1;
+        this.scene.add(enemy.group);
+        this.scene.add(enemy.bar);
+        this.enemies.push(enemy);
+      }
+      enemy.x = snap.x;
+      enemy.y = snap.y;
+      enemy.z = snap.z;
+      enemy.yaw = snap.yaw;
+      enemy.hp = snap.hp;
+      enemy.maxHp = snap.max;
+      enemy.alive = snap.state !== "dead" && snap.hp > 0;
+      enemy.state = snap.state;
+      if (!enemy.alive) enemy.state = "dead";
+    }
+    this.enemies = this.enemies.filter((e) => {
+      if (!e.netPuppet || seen.has(e.nid)) return true;
+      disposeEnemy(e);
+      return false;
+    });
+  }
+
+  private applyRemoteShot(id: string, shot: ShotPacket): void {
+    const remote = this.session.remotes.get(id);
+    if (!remote || remote.down) return;
+    const now = performance.now();
+    if (now - (this.remoteShotAt.get(id) ?? 0) < 60) return;
+    this.remoteShotAt.set(id, now);
+    const near = Math.hypot(shot.ox - remote.x, shot.oz - remote.z) < 4;
+    const origin = _bit.set(near ? shot.ox : remote.x, near ? shot.oy : remote.y + 1.55, near ? shot.oz : remote.z);
+    const damage = Math.min(80, Math.max(0, shot.damage));
+    const pellets = Math.min(10, Math.max(1, shot.pellets | 0));
+    this.creditId = id;
+    for (let i = 0; i < pellets; i++) {
+      _aim.set(shot.dx, shot.dy, shot.dz).normalize();
+      this.pelletDir(_aim, THREE.MathUtils.degToRad(Math.min(20, shot.spread)), _shot);
+      this.firePellet(origin, _shot, damage, Math.min(90, shot.range), shot.falloff);
+    }
+    this.creditId = null;
+  }
+
+  private applyGuestAbility(id: string, ability: AbilityPacket): void {
+    const remote = this.session.remotes.get(id);
+    if (!remote || remote.down) return;
+    const key = `a:${id}:${ability.id}`;
+    const now = performance.now();
+    if (now - (this.remoteShotAt.get(key) ?? 0) < 700) return;
+    this.remoteShotAt.set(key, now);
+    const dx = ability.dx || 0;
+    const dy = ability.dy || 0;
+    const dz = ability.dz || 0;
+    const len = Math.hypot(dx, dy, dz) || 1;
+    if (ability.id === "grenade") {
+      this.spawnProj({
+        x: remote.x,
+        y: remote.y + 1.5,
+        z: remote.z,
+        vx: (dx / len) * 15,
+        vy: (dy / len) * 15 + 3.2,
+        vz: (dz / len) * 15,
+        damage: Math.min(90, Math.max(1, ability.damage)),
+        kind: "grenade",
+        slowable: false,
+        life: 1.35,
+        credit: id,
+      });
+    } else if (ability.id === "shock") {
+      const radius = Math.min(9, Math.max(2, ability.radius || 6));
+      const dmg = Math.min(80, Math.max(1, ability.damage));
+      this.creditId = id;
+      for (const e of this.enemies) {
+        if (!e.alive) continue;
+        const d = Math.hypot(e.x - remote.x, e.z - remote.z);
+        if (d < radius) this.damageEnemy(e, dmg * (1 - d / (radius + 0.01)), id);
+      }
+      this.creditId = null;
+      this.spawnShock(remote.x, remote.z, radius, 0x7dfff0, false, 0, 18);
+    } else if (ability.id === "slow") {
+      this.guestSlow = Math.max(this.guestSlow, Math.min(5, ability.slow || 3));
+    }
+  }
+
+  private repairRemotes(dt: number): void {
+    for (const remote of this.session.remotes.values()) {
+      if (!remote.repair || remote.down) continue;
+      let gate: LiveWindow | null = null;
+      let best = 2.5;
+      for (const w of this.windows) {
+        if (w.boards >= w.maxBoards) continue;
+        const d = Math.hypot(remote.x - w.inX, remote.z - w.inZ);
+        if (d < best) {
+          best = d;
+          gate = w;
+        }
+      }
+      if (!gate) continue;
+      const key = `r:${remote.id}`;
+      const t = (this.remoteShotAt.get(key) ?? 0) + dt * 1000;
+      if (t >= 480) {
+        this.remoteShotAt.set(key, 0);
+        gate.boards += 1;
+        this.refreshBoards(gate);
+        this.rebuildNav();
+      } else this.remoteShotAt.set(key, t);
+    }
+  }
+
+  private tickRevive(dt: number): void {
+    const helpers: { x: number; z: number }[] = [];
+    if (!this.hostDown && this.reviveHeld) helpers.push({ x: this.player.x, z: this.player.z });
+    const downed: { id: string; x: number; z: number }[] = [];
+    if (this.hostDown) downed.push({ id: "host", x: this.player.x, z: this.player.z });
+    for (const remote of this.session.remotes.values()) {
+      if (remote.down) downed.push({ id: remote.id, x: remote.x, z: remote.z });
+      else if (remote.revive) helpers.push({ x: remote.x, z: remote.z });
+    }
+    let pairing = false;
+    for (const helper of helpers) {
+      for (const target of downed) {
+        if (Math.hypot(helper.x - target.x, helper.z - target.z) < 2.3) pairing = true;
+      }
+    }
+    if (!pairing) {
+      this.reviveT = 0;
+      return;
+    }
+    this.reviveT += dt;
+    if (this.reviveT < 1.5) return;
+    this.reviveT = 0;
+    if (this.hostDown) {
+      this.hostDown = false;
+      this.player.hp = Math.max(50, this.player.maxHp * 0.5);
+    }
+    for (const remote of this.session.remotes.values()) {
+      if (!remote.down) continue;
+      remote.down = false;
+      remote.hp = Math.max(50, remote.maxHp * 0.5);
+    }
+    this.audio.wave();
+  }
+
+  private syncCrew(list: { id: string; name: string; folk?: string; x: number; y: number; z: number; yaw: number; down: boolean }[]): void {
+    const seen = new Set<string>();
+    for (const p of list) {
+      if (p.id === "host" && this.session.role === "host") continue;
+      seen.add(p.id);
+      const folk = folkById(p.folk).id;
+      let rig = this.crew.get(p.id);
+      if (!rig || rig.folk !== folk) {
+        if (rig) {
+          rig.group.removeFromParent();
+          disposeFolk(rig);
+        }
+        rig = buildFolk(folk, p.name);
+        this.scene.add(rig.group);
+        this.crew.set(p.id, rig);
+        rig.group.userData.px = p.x;
+        rig.group.userData.pz = p.z;
+      }
+      const dx = p.x - Number(rig.group.userData.px ?? p.x);
+      const dz = p.z - Number(rig.group.userData.pz ?? p.z);
+      if (Math.hypot(dx, dz) > 0.02) rig.group.userData.movingUntil = this.time + 0.2;
+      rig.group.userData.px = p.x;
+      rig.group.userData.pz = p.z;
+      rig.group.position.set(p.x, p.down ? 0.35 : 0, p.z);
+      rig.group.rotation.y = p.yaw;
+      rig.group.rotation.z = p.down ? Math.PI / 2 : 0;
+      poseFolk(rig, this.time, {
+        moving: this.time < Number(rig.group.userData.movingUntil ?? 0),
+        airborne: p.y > 0.35 && !p.down,
+        down: p.down,
+      });
+    }
+    for (const [id, rig] of this.crew) {
+      if (seen.has(id)) continue;
+      rig.group.removeFromParent();
+      disposeFolk(rig);
+      this.crew.delete(id);
+    }
+  }
+
+  private clearCrew(): void {
+    for (const rig of this.crew.values()) {
+      rig.group.removeFromParent();
+      disposeFolk(rig);
+    }
+    this.crew.clear();
+  }
+
+  armRepair(): void {
+    if (this.nearestRepairable()) this.repairArmed = true;
+  }
+
+  setReviveHeld(on: boolean): void {
+    this.reviveHeld = on;
+  }
+
+  coopView(): { open: boolean; title: string; status: string; link: string; peers: string[] } {
+    return {
+      open: true,
+      title: this.session.role === "client" ? "Joining co-op" : "Host co-op",
+      status: this.session.status,
+      link: this.session.link,
+      peers: this.session.roster(),
+    };
+  }
+
+  inviteInfo(): { href: string; body: string; code: string; link: string } {
+    const link = this.session.link;
+    const code = this.session.code;
+    const body = link && code ? inviteBody(link, code) : "";
+    return { href: body ? smsInvite(body, navigator.userAgent) : "", body, code, link };
+  }
+
+  textInvite(): void {
+    const info = this.inviteInfo();
+    if (!info.href) return;
+    const a = document.createElement("a");
+    a.href = info.href;
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    this.session.status = "Text opened. This room stays up when you come back.";
+    this.hud.paintCoop(this.coopView());
+  }
+
+  async shareLink(): Promise<void> {
+    const url = this.session.link;
+    if (!url) return;
+    const info = this.inviteInfo();
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "Furry Front co-op", text: info.body, url });
+        return;
+      } catch {
+        this.session.status = "Share sheet closed. The room is still open.";
+        this.hud.paintCoop(this.coopView());
+        return;
+      }
+    }
+    this.session.status = "Share isn't available here. Copy the link instead.";
+    this.hud.paintCoop(this.coopView());
+  }
+
+  async copyLink(): Promise<void> {
+    const url = this.session.link;
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      this.session.status = "Link copied.";
+    } catch {
+      this.session.status = url;
+    }
+    this.hud.paintCoop(this.coopView());
+  }
+
+  async hostCoop(name: string, existingId?: string): Promise<string> {
+    const origin = shareOrigin();
+    const id = await this.session.host(name, origin, existingId);
+    this.hud.paintCoop(this.coopView());
+    return id;
+  }
+
+  async joinCoop(code: string, name: string): Promise<void> {
+    await this.session.join(code, name);
+    this.hud.paintCoop(this.coopView());
+    this.hud.showMenu(this.bests(), continueLabel(loadSave()));
+  }
+
+  private resize(): void {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.camera.aspect = w / Math.max(1, h);
+    this.camera.updateProjectionMatrix();
+    const touch = document.body.classList.contains("touch-ui") || Math.min(w, h) <= 520;
+    const dpr = Math.min(window.devicePixelRatio || 1, this.dprCap);
+    this.renderer.setPixelRatio(dpr);
+    this.renderer.setSize(w, h, false);
+    if (this.composer) {
+      this.composer.setPixelRatio(dpr);
+      this.composer.setSize(w, h);
+    }
+  }
+
+  toggleMute(): void {
+    const next = !this.audio.muted;
+    this.audio.setMuted(next);
+    this.audio.unlock();
+    localStorage.setItem("furry-front-mute", next ? "1" : "0");
+    this.hud.setMuteLabel(next);
+  }
+
+  private best(map: MapId): number {
+    return Number(localStorage.getItem(`furry-front-best:${map}`) || "0") || 0;
+  }
+
+  private bests(): Record<MapId, number> {
+    return { beach: this.best("beach"), swamp: this.best("swamp"), club: this.best("club") };
+  }
+
+  private saveBest(): boolean {
+    if (!this.mapId) return false;
+    const prev = this.best(this.mapId);
+    if (this.wave > prev) {
+      localStorage.setItem(`furry-front-best:${this.mapId}`, String(this.wave));
+      return true;
+    }
+    return false;
+  }
+
+  private lookAt(kind?: EnemyKind): boolean {
+    const e = this.enemies.find((en) => en.alive && (!kind || en.kind === kind));
+    if (!e) return false;
+    const dx = e.x - this.player.x;
+    const dz = e.z - this.player.z;
+    this.player.yaw = Math.atan2(-dx, -dz);
+    const dist = Math.hypot(dx, dz) || 1;
+    const dy = e.y + e.height * 0.55 - (this.player.y + 1.55);
+    this.player.pitch = THREE.MathUtils.clamp(Math.atan2(dy, dist), -1, 0.8);
+    return true;
+  }
+
+  private faceAll(): void {
+    for (const e of this.enemies) {
+      if (!e.alive) continue;
+      e.yaw = Math.atan2(this.player.x - e.x, this.player.z - e.z);
+      e.state = e.state === "dead" ? "dead" : "chase";
+      e.y = 0;
+    }
+  }
+
+  private pose(which: "vista" | "boss" | "barricade"): void {
+    if (!this.map || !this.mapId) return;
+    this.freeze = true;
+    this.queue = [];
+    this.clearMobs();
+    this.overlay = null;
+    this.hud.closeShop();
+    this.hud.closeCase();
+    this.phase = "playing";
+    const vista = VISTAS[this.mapId];
+    if (which === "barricade") {
+      const gate = this.windows.find((w) => w.axis === "z") ?? this.windows[0];
+      if (gate) {
+        this.player.x = gate.inX;
+        this.player.z = gate.inZ;
+        this.player.y = 0;
+        const dx = gate.x - gate.inX;
+        const dz = gate.z - gate.inZ;
+        this.player.yaw = Math.atan2(-dx, -dz);
+        this.player.pitch = -0.05;
+      }
+      this.positionCamera(false);
+      return;
+    }
+    if (which === "boss") {
+      if (this.wave % 5 !== 0) this.wave = 5;
+      this.addEnemy(createEnemy("chud", Math.max(5, this.wave), vista.boss.x, vista.boss.z));
+      this.player.x = vista.boss.cx;
+      this.player.z = vista.boss.cz;
+      this.player.y = 0;
+      this.lookAt("chud");
+      this.player.pitch += 0.16;
+      this.hud.clearToasts();
+    } else {
+      this.player.x = vista.cam.x;
+      this.player.z = vista.cam.z;
+      this.player.y = 0;
+      for (const m of vista.mobs) this.addEnemy(createEnemy(m.kind, Math.max(1, this.wave), m.x, m.z));
+      this.lookAt();
+    }
+    this.faceAll();
+    this.positionCamera(false);
+    for (const e of this.enemies) syncEnemy(e, this.camera);
+  }
+
+  sampleColor(): { r: number; g: number; b: number } {
+    this.positionCamera(false);
+    const rt = (this.sampleRT ??= new THREE.WebGLRenderTarget(8, 8));
+    this.renderer.setRenderTarget(rt);
+    this.renderer.render(this.scene, this.camera);
+    const buf = new Uint8Array(4);
+    this.renderer.readRenderTargetPixels(rt, 4, 4, 1, 1, buf);
+    this.renderer.setRenderTarget(null);
+    this.render();
+    return { r: buf[0], g: buf[1], b: buf[2] };
+  }
+
+  snapshot() {
+    const boss = this.enemies.filter((e) => e.alive && e.boss).map((e) => ({ kind: e.kind, hp: e.hp, max: e.maxHp }));
+    return {
+      phase: this.phase,
+      overlay: this.overlay,
+      map: this.mapId,
+      wave: this.wave,
+      coins: this.coinsN,
+      kills: this.kills,
+      left: this.queue.length + this.enemies.filter((e) => e.alive).length,
+      hp: this.player.hp,
+      maxHp: this.player.maxHp,
+      weapons: WEAPON_ORDER.filter((id) => this.build.guns[id].owned),
+      abilities: { ...this.build.abilities },
+      bosses: boss,
+      enemies: this.enemies.filter((e) => e.alive).map((e) => ({ kind: e.kind, hp: Math.round(e.hp), x: e.x, z: e.z })),
+      detail: this.lastDetail,
+      calls: this.renderer.info.render.calls,
+      between: this.between,
+      breakLeft: this.breakLeft,
+      autofire: this.autofire,
+      quality: "high",
+      windows: this.windows.map((w) => ({ id: w.id, boards: w.boards, max: w.maxBoards, inX: w.inX, inZ: w.inZ, x: w.x, z: w.z })),
+      background: this.scene.background instanceof THREE.Color ? `#${this.scene.background.getHexString()}` : "",
+    };
+  }
+
+  api() {
+    const game = this;
+    return {
+      start: (map: MapId, opts?: { wave?: number; coins?: number }) => game.startMap(map, { ...opts, instant: true }),
+      menu: () => game.startMenu(),
+      snapshot: () => game.snapshot(),
+      sampleColor: () => game.sampleColor(),
+      teleport: (x: number, z: number, yaw?: number, pitch?: number) => {
+        game.player.x = x;
+        game.player.z = z;
+        game.player.y = 0;
+        if (yaw !== undefined) game.player.yaw = yaw;
+        if (pitch !== undefined) game.player.pitch = pitch;
+      },
+      spawn: (kind: EnemyKind, x: number, z: number) => {
+        game.addEnemy(createEnemy(kind, Math.max(1, game.wave), x, z));
+      },
+      clearMobs: () => game.clearMobs(),
+      freeze: (on: boolean) => {
+        game.freeze = on;
+      },
+      lookAt: (kind?: EnemyKind) => game.lookAt(kind),
+      facePlayer: () => game.faceAll(),
+      addCoins: (n: number) => {
+        game.coinsN += n;
+      },
+      forceReward: (id: string | null) => {
+        game.forced = id;
+      },
+      gun: () => computeGun(game.build, game.player.weapon),
+      apply: (id: string) => {
+        const reward = rewardById(id);
+        if (!reward) return null;
+        const result = applyReward(game.build, reward);
+        game.player.maxHp = game.build.maxHp;
+        game.player.hp = Math.min(game.player.maxHp, game.player.hp + result.hpGain);
+        game.refillMags();
+        if (result.unlock) game.equip(result.unlock, true);
+        game.lastDetail = result.detail;
+        return result;
+      },
+      openShop: () => game.openShop(),
+      closeShop: () => game.closeShop(),
+      buy: (id: string) => game.buy(id),
+      player: () => ({
+        x: game.player.x,
+        y: game.player.y,
+        z: game.player.z,
+        yaw: game.player.yaw,
+        pitch: game.player.pitch,
+        hp: game.player.hp,
+        maxHp: game.player.maxHp,
+      }),
+      slayAll: () => {
+        game.queue = [];
+        for (const e of [...game.enemies]) if (e.alive) game.damageEnemy(e, 1e9);
+      },
+      pose: (which: "vista" | "boss" | "barricade") => game.pose(which),
+      setAuto: (on: boolean) => {
+        game.autofire = on;
+      },
+      setFolk: (id: string) => game.setFolk(id),
+      rip: (id: number) => game.ripBoard(id),
+      holdRepair: (on: boolean) => {
+        game.input.repairHeld = on;
+      },
+      unstick: () => {
+        game.pushOutOfBarricades();
+        return { x: game.player.x, z: game.player.z };
+      },
+      showBreak: (wave: number, seconds: number) => {
+        game.wave = wave;
+        game.between = true;
+        game.breakLeft = seconds;
+        game.phase = "playing";
+        game.freeze = true;
+        game.hud.syncTally(wave);
+      },
+      path: (x: number, z: number, tx: number, tz: number) => (game.nav ? findPath(game.nav, x, z, tx, tz) : []),
+      hostCoop: (name: string, existingId?: string) => game.hostCoop(name, existingId),
+      invite: () => game.inviteInfo(),
+      smsHref: (body: string, ua: string) => smsInvite(body, ua),
+      textInvite: () => game.textInvite(),
+      dropHost: () => game.session.debugDrop(),
+      joinCoop: (code: string, name: string) => game.joinCoop(code, name),
+      coop: () => ({
+        role: game.session.role,
+        code: game.session.code,
+        link: game.session.link,
+        peers: game.session.roster(),
+        remotes: game.session.remotes.size,
+        socket: game.session.socketOpen(),
+      }),
+      armRepair: () => game.armRepair(),
+      saveNow: () => game.saveRun(),
+      continueRun: () => game.continueRun(),
+    };
+  }
+}
+
+function shareOrigin(): string {
+  const url = new URL(location.href);
+  url.hash = "";
+  url.search = "";
+  if (url.pathname.endsWith("index.html")) url.pathname = url.pathname.slice(0, -"index.html".length);
+  if (!url.pathname.endsWith("/")) url.pathname += "/";
+  return url.origin + url.pathname;
+}
+
+function stickCurve(v: number): number {
+  const dead = 0.16;
+  const a = Math.abs(v);
+  if (a <= dead) return 0;
+  const t = Math.min(1, (a - dead) / (1 - dead));
+  return Math.sign(v) * (0.16 * t + 0.84 * t * t * t);
+}
+
+function lerpAngle(a: number, b: number, t: number): number {
+  const d = Math.atan2(Math.sin(b - a), Math.cos(b - a));
+  return a + d * t;
+}
+
+export type GameApi = ReturnType<Game["api"]>;
+
+declare global {
+  interface Window {
+    __game?: GameApi;
+  }
+}

@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#140c18" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Furry Front" />
+    <title>Furry Front</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./icon-180.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="fail" hidden>WebGL failed to start.</div>
+    <div id="rotate">
+      <div class="phone"></div>
+      <h1>Rotate your phone</h1>
+      <p>Furry Front plays in landscape. Turn sideways and the arena will load.</p>
+    </div>
+
+    <section id="menu" class="on">
+      <div class="menu-copy">
+        <p class="eyebrow">Mascot-suit outbreak</p>
+        <h1 class="logo">FURRY<br /><span>FRONT</span></h1>
+        <p class="lede">Waves of cartoon mascots want the arena. Poof them, pocket the coins, and crack a crate before the next wave.</p>
+        <div class="cast" id="cast">
+          <button class="folk on" type="button" data-folk="dale" style="--tag:#ffb703"><strong>Dale</strong><em>Cap, flannel, jeans</em></button>
+          <button class="folk" type="button" data-folk="rusty" style="--tag:#7dff6a"><strong>Rusty</strong><em>Overalls and a mullet</em></button>
+          <button class="folk" type="button" data-folk="boone" style="--tag:#c4a35a"><strong>Boone</strong><em>Camo and a big beard</em></button>
+          <button class="folk" type="button" data-folk="wyatt" style="--tag:#5ec8ff"><strong>Wyatt</strong><em>Hat and sunglasses</em></button>
+        </div>
+        <ul class="how">
+          <li>Left stick moves. Swipe the open screen to look. The aim stick in the bottom-right is for fine aim and fires while you hold it.</li>
+          <li>Jump, reload, gun, and shop sit above the aim stick.</li>
+          <li>Desktop: click to shoot, mouse to look, WASD, R, Space, B shop.</li>
+        </ul>
+        <button id="btn-continue" type="button" hidden>Continue</button>
+        <div class="menu-actions">
+          <button id="btn-mute-menu" type="button">Sound on</button>
+          <button id="btn-host" type="button">Host co-op</button>
+          <button id="btn-settings" class="gear" type="button" aria-label="Settings">⚙</button>
+        </div>
+        <p class="fine">Add to Home Screen for a fullscreen icon. Headphones help — the sounds are synthesized.</p>
+      </div>
+      <div class="maps">
+        <button class="map-card beach" type="button" data-map="beach">
+          <span class="swatch"></span>
+          <strong>Salt Shack</strong>
+          <em>Beach</em>
+          <p>Sun, palms, and a bait shop with bad ideas.</p>
+          <b id="best-beach">No clears yet</b>
+        </button>
+        <button class="map-card swamp" type="button" data-map="swamp">
+          <span class="swatch"></span>
+          <strong>Bog Walk</strong>
+          <em>Swamp</em>
+          <p>Fog, mangroves, and boardwalks over slow water.</p>
+          <b id="best-swamp">No clears yet</b>
+        </button>
+        <button class="map-card club" type="button" data-map="club">
+          <span class="swatch"></span>
+          <strong>Klub Keller</strong>
+          <em>Berlin</em>
+          <p>Basement techno, a sticky bar, one relentless DJ.</p>
+          <b id="best-club">No clears yet</b>
+        </button>
+      </div>
+    </section>
+
+    <div id="hud">
+      <div id="slowtint"></div>
+      <div id="hurt"></div>
+      <header id="topbar">
+        <div class="hp"><div id="hp-fill"></div></div>
+        <span id="hp-text">100</span>
+        <span id="wave-label">W1</span>
+        <span id="left-label">0 left</span>
+        <span class="coin-pill"><i></i><b id="coin-label">0</b></span>
+        <span id="gun-label">Sidearm</span>
+        <span id="ammo-label">12</span>
+        <button id="btn-mute" type="button">SND</button>
+      </header>
+      <div id="gun-pips"></div>
+      <canvas id="tally" width="180" height="68"></canvas>
+      <div id="next-round"></div>
+      <button id="rebuild" type="button" hidden>Rebuild +10</button>
+      <button id="revive" type="button" hidden>Revive</button>
+      <div id="bossbar" hidden>
+        <span id="boss-name">The Chud</span>
+        <div class="track"><div id="boss-fill"></div></div>
+      </div>
+      <div id="cross"></div>
+      <div id="hitmark"></div>
+      <div id="banner"></div>
+      <div id="toasts"></div>
+      <div id="prompt"></div>
+      <div id="intermission" hidden></div>
+      <div id="stick"><div id="knob"></div></div>
+      <div id="aimstick"><div id="aimknob"></div></div>
+      <div id="cluster">
+        <div class="ability-row">
+          <button id="ab-dash" class="ab" type="button" data-ability="dash" hidden><span class="veil"></span>DASH</button>
+          <button id="ab-grenade" class="ab" type="button" data-ability="grenade" hidden><span class="veil"></span>NADE</button>
+          <button id="ab-slow" class="ab" type="button" data-ability="slow" hidden><span class="veil"></span>SLOW</button>
+          <button id="ab-shock" class="ab" type="button" data-ability="shock" hidden><span class="veil"></span>WAVE</button>
+        </div>
+        <div class="utility-row">
+          <button id="btn-switch" type="button">GUN</button>
+          <button id="btn-jump" type="button">JUMP</button>
+          <button id="btn-reload" type="button">RELOAD</button>
+          <button id="btn-shop" type="button">SHOP</button>
+        </div>
+      </div>
+      <p id="kb-hint">WASD move · mouse aim · click fire · R reload · Space jump · B shop · 1–4 guns · Shift dash</p>
+    </div>
+
+    <section id="coop" hidden>
+      <div class="coop-card">
+        <p class="eyebrow">Same arena</p>
+        <h2 id="coop-title">Host co-op</h2>
+        <label class="sens">Name <input id="coop-name" maxlength="16" value="Player" /></label>
+        <p id="coop-status"></p>
+        <p id="coop-link"></p>
+        <ul id="coop-peers"></ul>
+        <div class="case-actions">
+          <button id="btn-text" type="button">Text invite</button>
+          <button id="btn-copy" type="button">Copy link</button>
+          <button id="btn-share" type="button">Share sheet</button>
+          <button id="btn-coop-close" type="button">Close</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="shop">
+      <header class="shop-head">
+        <div>
+          <p class="eyebrow">Between waves</p>
+          <h2>Case shop</h2>
+        </div>
+        <div class="shop-actions">
+          <span class="coin-pill big"><i></i><b id="shop-coins">0</b></span>
+          <button id="btn-settings-shop" class="gear" type="button" aria-label="Settings">⚙</button>
+          <button id="btn-shop-next" type="button" hidden>Start next wave</button>
+          <button id="btn-shop-close" type="button">Close</button>
+        </div>
+      </header>
+      <div class="shop-grid">
+        <div id="case-list"></div>
+        <aside>
+          <h3>Owned upgrades</h3>
+          <ul id="owned-list"></ul>
+          <h3>Loadout</h3>
+          <ul id="loadout-list"></ul>
+        </aside>
+      </div>
+    </section>
+
+    <section id="case-modal">
+      <p class="eyebrow">Opening</p>
+      <h2 id="case-title">Crate</h2>
+      <div id="case-reel"><div id="case-strip"></div></div>
+      <p id="case-result" hidden></p>
+      <div class="case-actions">
+        <button id="btn-case-skip" type="button">Skip</button>
+        <button id="btn-case-ok" type="button" hidden>Nice</button>
+      </div>
+    </section>
+
+    <section id="settings">
+      <div class="settings-card">
+        <p class="eyebrow">Settings</p>
+        <h2>Aim</h2>
+        <label class="sens" for="sens">Aim sensitivity <b id="sens-value">0.65</b></label>
+        <input id="sens" type="range" min="0.3" max="1.6" step="0.05" value="0.65" />
+        <p class="fine">The bottom-right stick. Low is steady. High turns faster. Holding it fires.</p>
+        <label class="sens" for="look-sens">Look (swipe) sensitivity <b id="look-sens-value">1.00</b></label>
+        <input id="look-sens" type="range" min="0.4" max="2.2" step="0.05" value="1" />
+        <p class="fine">A finger on the open screen turns the camera and does not fire. Saved on this device.</p>
+        <div class="case-actions">
+          <button id="btn-settings-close" type="button">Done</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="over">
+      <p class="eyebrow">Run over</p>
+      <h2 id="over-title">Down</h2>
+      <ul id="over-stats"></ul>
+      <div class="case-actions">
+        <button id="btn-retry" type="button">Retry map</button>
+        <button id="btn-menu" type="button">Map select</button>
+      </div>
+    </section>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

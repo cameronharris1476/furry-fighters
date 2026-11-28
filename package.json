@@ -1,0 +1,26 @@
+{
+  "name": "furry-front",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 8737",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 8738 --strictPort",
+    "test": "tsx src/balance.test.ts",
+    "typecheck": "tsc --noEmit",
+    "icon": "node scripts/make-icon.mjs"
+  },
+  "dependencies": {
+    "peerjs": "^1.5.5",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.170.0",
+    "playwright": "^1.49.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.6",
+    "vite-plugin-singlefile": "^2.1.0"
+  }
+}

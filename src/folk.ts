@@ -1,0 +1,182 @@
+import * as THREE from "three";
+
+export type FolkId = "dale" | "rusty" | "boone" | "wyatt";
+
+export interface FolkLook {
+  id: FolkId;
+  name: string;
+  blurb: string;
+  tag: string;
+  skin: number;
+  hair: number;
+  shirt: number;
+  pants: number;
+  boots: number;
+  hat: number;
+  extra: number;
+}
+
+export const FOLK: FolkLook[] = [
+  { id: "dale", name: "Dale", blurb: "Trucker cap, flannel, jeans", tag: "#ffb703", skin: 0xe0a070, hair: 0x4a3428, shirt: 0xc4452d, pants: 0x2c4c7a, boots: 0x5a3a24, hat: 0xb4332a, extra: 0xf2efe6 },
+  { id: "rusty", name: "Rusty", blurb: "Overalls, mullet, no shirt", tag: "#7dff6a", skin: 0xd99268, hair: 0x6a3e22, shirt: 0x3a6ea5, pants: 0x24558f, boots: 0x4a3424, hat: 0x6a3e22, extra: 0xc9a227 },
+  { id: "boone", name: "Boone", blurb: "Camo, big beard", tag: "#c4a35a", skin: 0xc98460, hair: 0x3a2418, shirt: 0x4f6b3a, pants: 0x3d4a2e, boots: 0x2a241c, hat: 0x556b3c, extra: 0x6a5438 },
+  { id: "wyatt", name: "Wyatt", blurb: "Cowboy hat, sunglasses", tag: "#5ec8ff", skin: 0xd9a078, hair: 0x2a1c14, shirt: 0x3d5f8a, pants: 0x6b4a32, boots: 0x3a2418, hat: 0xc4a574, extra: 0x1a1a1a },
+];
+
+export function folkById(id: string | null | undefined): FolkLook {
+  return FOLK.find((f) => f.id === id) ?? FOLK[0];
+}
+
+const box = new THREE.BoxGeometry(1, 1, 1);
+const sphere = new THREE.SphereGeometry(1, 8, 6);
+const cyl = new THREE.CylinderGeometry(1, 1, 1, 7);
+
+function mat(hex: number): THREE.MeshLambertMaterial {
+  return new THREE.MeshLambertMaterial({ color: hex });
+}
+
+function mesh(parent: THREE.Object3D, geo: THREE.BufferGeometry, color: number, x: number, y: number, z: number, sx: number, sy: number, sz: number): THREE.Mesh {
+  const m = new THREE.Mesh(geo, mat(color));
+  m.position.set(x, y, z);
+  m.scale.set(sx, sy, sz);
+  parent.add(m);
+  return m;
+}
+
+export interface FolkRig {
+  group: THREE.Group;
+  bob: THREE.Group;
+  hipL: THREE.Group;
+  hipR: THREE.Group;
+  armL: THREE.Group;
+  armR: THREE.Group;
+  head: THREE.Group;
+  torso: THREE.Object3D;
+  folk: FolkId;
+}
+
+function limb(parent: THREE.Object3D, color: number, x: number, y: number, len: number, rad: number): THREE.Group {
+  const pivot = new THREE.Group();
+  pivot.position.set(x, y, 0);
+  mesh(pivot, cyl, color, 0, -len / 2, 0, rad, len, rad);
+  parent.add(pivot);
+  return pivot;
+}
+
+export function buildFolk(id: FolkId, name?: string): FolkRig {
+  const look = folkById(id);
+  const group = new THREE.Group();
+  const bob = new THREE.Group();
+  group.add(bob);
+  const shirtless = id === "rusty";
+  const torsoColor = shirtless ? look.skin : look.shirt;
+  const armColor = shirtless ? look.skin : look.shirt;
+  const torso = mesh(bob, box, torsoColor, 0, 1.15, 0, 0.46, 0.48, 0.26);
+  if (id === "rusty") {
+    mesh(bob, box, look.shirt, -0.12, 1.22, 0.02, 0.08, 0.42, 0.08);
+    mesh(bob, box, look.shirt, 0.12, 1.22, 0.02, 0.08, 0.42, 0.08);
+    mesh(bob, box, look.pants, 0, 0.95, 0, 0.5, 0.12, 0.3);
+  }
+  if (id === "dale") mesh(bob, box, look.extra, 0, 1.22, 0.12, 0.16, 0.16, 0.04);
+  const head = new THREE.Group();
+  head.position.set(0, 1.52, 0);
+  bob.add(head);
+  mesh(head, sphere, look.skin, 0, 0.16, 0, 0.2, 0.22, 0.2);
+  if (id === "boone") mesh(head, sphere, look.hair, 0, 0.02, 0.1, 0.16, 0.12, 0.12);
+  if (id === "rusty") mesh(head, sphere, look.hair, 0, 0.12, -0.12, 0.16, 0.2, 0.16);
+  if (id === "dale") {
+    mesh(head, box, look.hat, 0, 0.36, 0.02, 0.24, 0.1, 0.24);
+    mesh(head, box, look.hat, 0, 0.3, 0.16, 0.26, 0.04, 0.12);
+  } else if (id === "boone") {
+    mesh(head, box, look.hat, 0, 0.36, 0, 0.24, 0.1, 0.24);
+  } else if (id === "wyatt") {
+    mesh(head, cyl, look.hat, 0, 0.4, 0, 0.16, 0.14, 0.16);
+    mesh(head, cyl, look.hat, 0, 0.32, 0, 0.34, 0.04, 0.34);
+    mesh(head, box, look.extra, 0, 0.16, 0.16, 0.2, 0.05, 0.04);
+  } else {
+    mesh(head, sphere, look.hair, 0, 0.28, 0, 0.18, 0.1, 0.18);
+  }
+  const hipL = limb(bob, look.pants, -0.12, 0.92, 0.42, 0.09);
+  const hipR = limb(bob, look.pants, 0.12, 0.92, 0.42, 0.09);
+  mesh(hipL, box, look.boots, 0, -0.46, 0.04, 0.12, 0.1, 0.18);
+  mesh(hipR, box, look.boots, 0, -0.46, 0.04, 0.12, 0.1, 0.18);
+  const armL = limb(bob, armColor, -0.32, 1.32, 0.4, 0.07);
+  const armR = limb(bob, armColor, 0.32, 1.32, 0.4, 0.07);
+  mesh(armR, box, 0x2a2a28, 0, -0.48, 0.16, 0.08, 0.08, 0.28);
+  if (name) bob.add(nameTag(name, look.tag));
+  return { group, bob, hipL, hipR, armL, armR, head, torso, folk: id };
+}
+
+export function poseFolk(rig: FolkRig, time: number, opts: { moving: boolean; airborne: boolean; down: boolean }): void {
+  if (opts.down) {
+    rig.bob.rotation.x = 0;
+    rig.bob.position.y = 0;
+    rig.hipL.rotation.x = 0.4;
+    rig.hipR.rotation.x = -0.2;
+    rig.armL.rotation.x = -0.6;
+    rig.armR.rotation.x = 0.4;
+    rig.armR.rotation.z = 0.4;
+    rig.head.rotation.x = 0.4;
+    return;
+  }
+  rig.armR.rotation.z = 0;
+  const breathe = 1 + Math.sin(time * 2.2) * 0.015;
+  rig.torso.scale.y = (opts.moving ? 0.48 : 0.48) * breathe;
+  if (opts.airborne) {
+    rig.bob.rotation.x = 0;
+    rig.bob.position.y = 0;
+    rig.hipL.rotation.x = -0.8;
+    rig.hipR.rotation.x = -0.7;
+    rig.armL.rotation.x = -0.4;
+    rig.armR.rotation.x = -1.05;
+    rig.head.rotation.x = -0.15;
+    return;
+  }
+  const swing = opts.moving ? Math.sin(time * 9) * 0.95 : Math.sin(time * 1.6) * 0.05;
+  rig.bob.position.y = opts.moving ? Math.abs(Math.sin(time * 9)) * 0.08 : 0;
+  rig.bob.rotation.x = opts.moving ? 0.12 : 0;
+  rig.hipL.rotation.x = swing;
+  rig.hipR.rotation.x = -swing;
+  rig.armL.rotation.x = -swing * 0.8;
+  rig.armR.rotation.x = -1.05 + Math.sin(time * (opts.moving ? 9 : 1.6)) * 0.04;
+  rig.head.rotation.x = -swing * 0.08;
+}
+
+function nameTag(name: string, css: string): THREE.Sprite {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 64;
+  const g = canvas.getContext("2d");
+  if (g) {
+    g.fillStyle = "rgba(12,8,16,0.72)";
+    g.fillRect(16, 8, 224, 48);
+    g.fillStyle = css;
+    g.fillRect(16, 8, 8, 48);
+    g.fillStyle = "#fff3df";
+    g.font = "700 28px sans-serif";
+    g.textAlign = "center";
+    g.fillText(name, 136, 42);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+  sprite.position.y = 2.15;
+  sprite.scale.set(1.5, 0.38, 1);
+  return sprite;
+}
+
+export function disposeFolk(rig: FolkRig): void {
+  rig.group.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.isMesh) (mesh.material as THREE.Material).dispose();
+    const sprite = obj as THREE.Sprite;
+    if (sprite.isSprite) {
+      sprite.material.map?.dispose();
+      sprite.material.dispose();
+    }
+  });
+}
+
+export function sleeveColors(id: FolkId): { sleeve: number; skin: number } {
+  const look = folkById(id);
+  return { sleeve: id === "rusty" ? look.skin : look.shirt, skin: look.skin };
+}

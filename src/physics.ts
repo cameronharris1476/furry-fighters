@@ -1,0 +1,144 @@
+export type Collider =
+  | { type: "aabb"; minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number }
+  | { type: "circle"; x: number; z: number; r: number; minY: number; maxY: number };
+
+export function overlaps(x: number, z: number, rad: number, colliders: Collider[]): boolean {
+  for (const c of colliders) {
+    if (c.type === "circle") {
+      const dx = x - c.x;
+      const dz = z - c.z;
+      const rr = rad + c.r;
+      if (dx * dx + dz * dz < rr * rr) return true;
+    } else {
+      const cx = Math.max(c.minX, Math.min(x, c.maxX));
+      const cz = Math.max(c.minZ, Math.min(z, c.maxZ));
+      const dx = x - cx;
+      const dz = z - cz;
+      if (dx * dx + dz * dz < rad * rad) return true;
+    }
+  }
+  return false;
+}
+
+export function moveCircle(
+  x: number,
+  z: number,
+  rad: number,
+  dx: number,
+  dz: number,
+  colliders: Collider[],
+): { x: number; z: number } {
+  let nx = x + dx;
+  if (overlaps(nx, z, rad, colliders)) nx = x;
+  let nz = z + dz;
+  if (overlaps(nx, nz, rad, colliders)) nz = z;
+  return { x: nx, z: nz };
+}
+
+export function rayAABB(
+  ox: number,
+  oy: number,
+  oz: number,
+  dx: number,
+  dy: number,
+  dz: number,
+  minX: number,
+  maxX: number,
+  minY: number,
+  maxY: number,
+  minZ: number,
+  maxZ: number,
+): number | null {
+  let tmin = 0;
+  let tmax = 1e9;
+  const slab = (o: number, d: number, min: number, max: number): boolean => {
+    if (Math.abs(d) < 1e-8) return o >= min && o <= max;
+    let t1 = (min - o) / d;
+    let t2 = (max - o) / d;
+    if (t1 > t2) {
+      const s = t1;
+      t1 = t2;
+      t2 = s;
+    }
+    tmin = Math.max(tmin, t1);
+    tmax = Math.min(tmax, t2);
+    return tmin <= tmax;
+  };
+  if (!slab(ox, dx, minX, maxX)) return null;
+  if (!slab(oy, dy, minY, maxY)) return null;
+  if (!slab(oz, dz, minZ, maxZ)) return null;
+  if (tmax < 0) return null;
+  return tmin >= 0 ? tmin : null;
+}
+
+export function rayCircleColumn(
+  ox: number,
+  oy: number,
+  oz: number,
+  dx: number,
+  dy: number,
+  dz: number,
+  cx: number,
+  cz: number,
+  r: number,
+  minY: number,
+  maxY: number,
+): number | null {
+  const fx = ox - cx;
+  const fz = oz - cz;
+  const a = dx * dx + dz * dz;
+  if (a < 1e-8) return null;
+  const b = 2 * (fx * dx + fz * dz);
+  const c = fx * fx + fz * fz - r * r;
+  const disc = b * b - 4 * a * c;
+  if (disc < 0) return null;
+  const t = (-b - Math.sqrt(disc)) / (2 * a);
+  if (t < 0) return null;
+  const y = oy + dy * t;
+  if (y < minY || y > maxY) return null;
+  return t;
+}
+
+export function firstWall(
+  ox: number,
+  oy: number,
+  oz: number,
+  dx: number,
+  dy: number,
+  dz: number,
+  colliders: Collider[],
+  maxT: number,
+): number {
+  let best = maxT;
+  for (const c of colliders) {
+    const t =
+      c.type === "aabb"
+        ? rayAABB(ox, oy, oz, dx, dy, dz, c.minX, c.maxX, c.minY, c.maxY, c.minZ, c.maxZ)
+        : rayCircleColumn(ox, oy, oz, dx, dy, dz, c.x, c.z, c.r, c.minY, c.maxY);
+    if (t !== null && t > 0.05 && t < best) best = t;
+  }
+  return best;
+}
+
+export function raySphere(
+  ox: number,
+  oy: number,
+  oz: number,
+  dx: number,
+  dy: number,
+  dz: number,
+  cx: number,
+  cy: number,
+  cz: number,
+  r: number,
+): number | null {
+  const fx = ox - cx;
+  const fy = oy - cy;
+  const fz = oz - cz;
+  const b = fx * dx + fy * dy + fz * dz;
+  const c = fx * fx + fy * fy + fz * fz - r * r;
+  const h = b * b - c;
+  if (h < 0) return null;
+  const t = -b - Math.sqrt(h);
+  return t > 0 ? t : null;
+}
