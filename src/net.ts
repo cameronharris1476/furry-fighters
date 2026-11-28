@@ -124,7 +124,7 @@ function code(): string {
 }
 
 export function inviteBody(link: string, room: string): string {
-  return `Join my Furry Front game! ${link} Room ${room}.`;
+  return `Join my Furry Fighters game! ${link} Room ${room}.`;
 }
 
 export function smsInvite(body: string, userAgent: string): string {

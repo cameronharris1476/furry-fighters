@@ -83,7 +83,7 @@ try {
   const fail = document.getElementById("fail");
   if (fail) {
     fail.hidden = false;
-    fail.textContent = "This browser could not start WebGL. Furry Front needs WebGL to draw the arena.";
+    fail.textContent = "This browser could not start WebGL. Furry Fighters needs WebGL to draw the arena.";
   }
   throw err;
 }
@@ -121,6 +121,6 @@ localStorage.setItem("furry-front-build", BUILD_ID);
 
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
   const worker = new URL("sw.js", document.baseURI);
-  navigator.serviceWorker.register(worker.href).catch(() => undefined);
+  navigator.serviceWorker.register(worker.href, { scope: "/furry-fighters/" }).catch(() => undefined);
 }
 

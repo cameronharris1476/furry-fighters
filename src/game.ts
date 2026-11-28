@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { createHand } from "./hands";
 import {
   CASES,
   ENEMY_NAMES,
@@ -151,6 +152,7 @@ const _shot = new THREE.Vector3();
 const _origin = new THREE.Vector3();
 const _muzzle = new THREE.Vector3();
 const _muzzleForward = new THREE.Vector3();
+const _impact = new THREE.Vector3();
 const _tan = new THREE.Vector3();
 const _bit = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
@@ -683,7 +685,10 @@ export class Game {
       const idle = this.reduced ? 0 : Math.sin(this.time * 2.2) * 0.005;
       this.view.root.position.y = hold.y + Math.abs(Math.cos(this.time * 8)) * -0.01 * bob - this.kick * 0.02 + (moving ? Math.sin(this.time * 9) * 0.012 : idle);
       this.view.root.position.z = hold.z - this.kick * 0.08;
-      this.view.root.rotation.x = this.kick * 0.22;
+      this.view.root.rotation.order = "YXZ";
+      this.view.root.rotation.y = this.view.aimYaw;
+      this.view.root.rotation.x = this.view.aimPitch + this.kick * 0.22;
+      this.view.root.rotation.z = 0;
       this.view.flash.visible = this.flashT > 0 && frac <= 0;
       const reaching = this.reviveHeld && !this.hostDown && !!this.revivePrompt().label;
       this.view.root.visible = !this.repairing && this.swingU < 0 && !reaching;
@@ -710,9 +715,9 @@ export class Game {
     if (this.reviveHand) {
       this.reviveHand.visible = reaching;
       if (reaching) {
-        const dip = 0.5 + Math.sin(this.time * 3) * 0.04;
-        this.reviveHand.position.set(0.16, -0.14 - dip * 0.08, -0.36);
-        this.reviveHand.rotation.set(0.35 + dip * 0.08, -0.55, 0.4);
+        const dip = 0.5 + Math.sin(this.time * 3) * 0.03;
+        this.reviveHand.position.set(0.16, -0.16 - dip * 0.02, -0.38);
+        this.reviveHand.rotation.set(0.9, -0.35, 0.2);
       }
     }
     if (!this.hammer) return;
@@ -747,34 +752,17 @@ export class Game {
 
   private ensureTools(): void {
     if (this.hammer && this.reviveHand) return;
-    const skin = new THREE.MeshStandardMaterial({ color: 0xe0a070, roughness: 0.55, metalness: 0 });
     const wood = new THREE.MeshStandardMaterial({ map: woodGrainTexture(), color: 0xc48a48, roughness: 0.62, metalness: 0 });
     const steel = new THREE.MeshStandardMaterial({ color: 0xb7c0c8, roughness: 0.28, metalness: 0.72 });
-    const sleeve = new THREE.MeshStandardMaterial({ color: 0xc4452d, roughness: 0.72, metalness: 0 });
     const hammer = new THREE.Group();
     hammer.position.set(0.24, -0.16, -0.14);
-    const sleeveMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.036, 0.13, 16), sleeve);
-    sleeveMesh.rotation.x = Math.PI / 2;
-    sleeveMesh.position.set(0, 0, -0.06);
-    const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.037, 0.009, 8, 18), sleeve);
-    cuff.position.set(0, 0, -0.12);
     const elbow = new THREE.Group();
     elbow.name = "elbow";
     elbow.position.set(0, 0, -0.13);
-    const joint = new THREE.Mesh(new THREE.SphereGeometry(0.034, 16, 12), skin);
-    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, 0.12, 16), skin);
-    forearm.rotation.x = Math.PI / 2;
-    forearm.position.set(0, 0, -0.06);
     const wrist = new THREE.Group();
     wrist.name = "wrist";
     wrist.position.set(0, 0, -0.12);
-    wrist.rotation.z = 1.05;
-    const wristBone = new THREE.Mesh(new THREE.SphereGeometry(0.032, 14, 10), skin);
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.02, 14, 10), skin);
-    hand.scale.set(0.7, 0.45, 0.55);
-    hand.position.set(0, -0.004, -0.04);
-    const fingerSkin = skin.clone();
-    fingerSkin.color.set(0xc47a52);
+    wrist.rotation.z = 1.15;
     const leather = new THREE.MeshStandardMaterial({ color: 0x6b3a22, roughness: 0.78, metalness: 0 });
     const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.18, 14), wood);
     handle.rotation.x = Math.PI / 2;
@@ -788,28 +776,11 @@ export class Game {
     const face = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.016, 14), steel);
     face.rotation.z = Math.PI / 2;
     face.position.set(0.054, -0.01, -0.19);
-    wrist.add(wristBone, hand, handle, wrap, head, face);
-    for (let i = 0; i < 4; i++) {
-      const curl = new THREE.Group();
-      curl.position.set(0, -0.01, -0.068 - i * 0.014);
-      const segment = (radius: number, length: number, angle: number, dist: number) => {
-        const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(radius, length, 2, 6), fingerSkin);
-        mesh.position.set(Math.sin(angle) * dist, Math.cos(angle) * dist, 0);
-        mesh.rotation.z = -angle;
-        return mesh;
-      };
-      curl.add(segment(0.0064, 0.014, 0.35, 0.02));
-      curl.add(segment(0.0058, 0.012, 1.2, 0.022));
-      curl.add(segment(0.0054, 0.011, 2.05, 0.021));
-      curl.add(segment(0.0048, 0.01, 2.85, 0.016));
-      wrist.add(curl);
-    }
-    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.007, 0.024, 2, 6), skin);
-    thumb.position.set(-0.018, -0.002, -0.09);
-    thumb.rotation.z = 1.15;
-    wrist.add(thumb);
-    elbow.add(joint, forearm, wrist);
-    hammer.add(sleeveMesh, cuff, elbow);
+    const grip = createHand(0.015, { sleeve: true });
+    grip.position.set(0, -0.01, -0.09);
+    wrist.add(grip, handle, wrap, head, face);
+    elbow.add(wrist);
+    hammer.add(elbow);
     hammer.visible = false;
     this.camera.add(hammer);
     this.camera.updateMatrixWorld(true);
@@ -831,46 +802,27 @@ export class Game {
     const fluid = new THREE.MeshStandardMaterial({
       color: 0x7dffe0,
       emissive: 0x1ee6a0,
-      emissiveIntensity: 1.6,
+      emissiveIntensity: 2.4,
       roughness: 0.18,
       metalness: 0,
     });
     const stim = new THREE.Group();
-    const reach = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.024, 0.12, 14), sleeve);
-    reach.rotation.x = Math.PI / 2;
-    reach.position.set(0, 0, 0.04);
-    const stimCuff = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.006, 8, 14), sleeve);
-    stimCuff.position.set(0, 0, -0.02);
-    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.024, 14, 10), skin);
-    palm.scale.set(0.9, 0.6, 1);
-    palm.position.set(-0.006, 0.014, -0.06);
-    const vial = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.12, 16), glass);
+    stim.scale.setScalar(1.65);
+    const vial = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.18, 20), glass);
     vial.rotation.x = Math.PI / 2;
-    vial.position.set(0, 0, -0.08);
-    const liquid = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.08, 14), fluid);
+    vial.position.set(0, 0, -0.1);
+    const liquid = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.12, 16), fluid);
     liquid.rotation.x = Math.PI / 2;
-    liquid.position.set(0, 0, -0.07);
+    liquid.position.set(0, 0, -0.09);
     const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.018, 14), steel);
     cap.rotation.x = Math.PI / 2;
     cap.position.set(0, 0, -0.02);
     const needle = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.0015, 0.05, 8), steel);
     needle.rotation.x = Math.PI / 2;
-    needle.position.set(0, 0, -0.16);
-    stim.add(reach, stimCuff, palm, vial, liquid, cap, needle);
-    for (let i = 0; i < 4; i++) {
-      const curl = new THREE.Group();
-      curl.position.set(0, 0, -0.05 - i * 0.016);
-      const segment = (radius: number, length: number, angle: number) => {
-        const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(radius, length, 2, 6), skin);
-        mesh.position.set(Math.sin(angle) * 0.022, Math.cos(angle) * 0.022, 0);
-        mesh.rotation.z = -angle;
-        return mesh;
-      };
-      curl.add(segment(0.006, 0.012, 0.4));
-      curl.add(segment(0.0054, 0.01, 1.4));
-      curl.add(segment(0.0048, 0.009, 2.4));
-      stim.add(curl);
-    }
+    needle.position.set(0, 0, -0.22);
+    const stimHand = createHand(0.028, { arm: false });
+    stimHand.position.copy(vial.position);
+    stim.add(stimHand, vial, liquid, cap, needle);
     stim.visible = false;
     this.camera.add(stim);
     this.reviveHand = stim;
@@ -918,6 +870,7 @@ export class Game {
         head: headshotMul(this.build),
       });
       this.traceFromGun = true;
+      this.drawAimTracer(ox, oy, oz, _aim.x, _aim.y, _aim.z, gun.range);
       const painted = this.paintShot(ox, oy, oz, _aim.x, _aim.y, _aim.z, gun.pellets, gun.spread, gun.range);
       this.traceFromGun = false;
       if (painted !== "miss") {
@@ -933,6 +886,7 @@ export class Game {
     let headed = false;
     const mul = headshotMul(this.build);
     this.traceFromGun = true;
+    this.drawAimTracer(ox, oy, oz, _aim.x, _aim.y, _aim.z, gun.range);
     for (let i = 0; i < gun.pellets; i++) {
       this.pelletDir(_aim, spread, _shot);
       const shot = this.firePellet(_origin, _shot, gun.damage, gun.range, gun.falloff, mul);
@@ -999,8 +953,10 @@ export class Game {
     const hx = ox + dir.x * best;
     const hy = oy + dir.y * best;
     const hz = oz + dir.z * best;
-    const from = this.tracerStart(ox, oy, oz);
-    this.tracer(from.x, from.y, from.z, hx, hy, hz);
+    if (!this.traceFromGun) {
+      const from = this.tracerStart(ox, oy, oz);
+      this.tracer(from.x, from.y, from.z, hx, hy, hz);
+    }
     if (!hit) return "miss";
     const mul = head ? Math.max(2.5, headMul) : 1;
     let dmg = damage * mul;
@@ -1047,8 +1003,10 @@ export class Game {
         if (pelletHead) head = true;
         this.blood(ox + _shot.x * dist, oy + _shot.y * dist, oz + _shot.z * dist, pelletHead);
       }
-      const from = this.tracerStart(ox, oy, oz);
-      this.tracer(from.x, from.y, from.z, ox + _shot.x * dist, oy + _shot.y * dist, oz + _shot.z * dist);
+      if (!this.traceFromGun) {
+        const from = this.tracerStart(ox, oy, oz);
+        this.tracer(from.x, from.y, from.z, ox + _shot.x * dist, oy + _shot.y * dist, oz + _shot.z * dist);
+      }
     }
     if (!touched) return "miss";
     return head ? "head" : "body";
@@ -2018,6 +1976,29 @@ export class Game {
       b.mesh.visible = true;
       left -= 1;
     }
+  }
+
+  private aimPoint(range: number, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number): THREE.Vector3 {
+    _aim.set(dx, dy, dz);
+    if (_aim.lengthSq() < 1e-8) _aim.set(0, 0, -1);
+    _aim.normalize();
+    let best = range;
+    const walls = this.map?.colliders ?? [];
+    if (walls.length) best = Math.min(best, firstWall(ox, oy, oz, _aim.x, _aim.y, _aim.z, walls, best));
+    for (const e of this.enemies) {
+      if (!e.alive) continue;
+      for (const hb of hurtboxes(e)) {
+        const t = raySphere(ox, oy, oz, _aim.x, _aim.y, _aim.z, hb.x, hb.y, hb.z, hb.r);
+        if (t !== null && t < best) best = t;
+      }
+    }
+    return _impact.set(ox, oy, oz).addScaledVector(_aim, Math.max(0.35, best));
+  }
+
+  private drawAimTracer(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, range: number): void {
+    const from = this.tracerStart(ox, oy, oz);
+    const to = this.aimPoint(range, ox, oy, oz, dx, dy, dz);
+    this.tracer(from.x, from.y, from.z, to.x, to.y, to.z);
   }
 
   private tracerStart(ox: number, oy: number, oz: number): THREE.Vector3 {
@@ -3289,7 +3270,7 @@ export class Game {
     const info = this.inviteInfo();
     if (navigator.share) {
       try {
-        await navigator.share({ title: "Furry Front co-op", text: info.body, url });
+        await navigator.share({ title: "Furry Fighters co-op", text: info.body, url });
         return;
       } catch {
         this.session.status = "Share sheet closed. The room is still open.";

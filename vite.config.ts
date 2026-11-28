@@ -3,7 +3,7 @@ import { viteSingleFile } from "vite-plugin-singlefile";
 
 export default defineConfig({
   plugins: [viteSingleFile()],
-  base: "./",
+  base: "/furry-fighters/",
   define: {
     __FF_BUILD__: JSON.stringify(process.env.GITHUB_SHA || process.env.FF_BUILD || "dev"),
   },

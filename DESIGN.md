@@ -1,4 +1,4 @@
-# Furry Front — design
+# Furry Fighters — design
 
 Cartoon mascot-suit horde mode. Nothing graphic: a kill is a pop, a puff of particles, and a coin. The Chud is a big round mascot in a too-small shirt and a red cap, not a gore set-piece.
 

@@ -53,7 +53,7 @@ assert(invite.label.includes("Text"), invite.label);
 assert(invite.copy.includes("Copy"), invite.copy);
 assert(invite.href.startsWith("sms:&body="), invite.href);
 const smsBody = decodeURIComponent(invite.href.slice("sms:&body=".length));
-assert(smsBody.startsWith("Join my Furry Front game!"), smsBody);
+assert(smsBody.startsWith("Join my Furry Fighters game!"), smsBody);
 assert(smsBody.includes(room.link), smsBody);
 assert(smsBody.includes(room.code), smsBody);
 const android = await host.evaluate((body) => window.__game.smsHref(body, "Mozilla/5.0 (Linux; Android 14)"), smsBody);

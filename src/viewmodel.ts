@@ -1,11 +1,14 @@
 import * as THREE from "three";
 import type { WeaponId } from "./balance";
+import { createHand } from "./hands";
 import { takeGunModel } from "./models";
 
 export interface Viewmodel {
   root: THREE.Group;
   flash: THREE.Mesh;
   hold: THREE.Vector3;
+  aimYaw: number;
+  aimPitch: number;
   pose: (fraction: number, shotgun: boolean) => void;
   dispose: () => void;
 }
@@ -60,26 +63,24 @@ const _tip = new THREE.Vector3();
 
 function mountGlb(root: THREE.Object3D, model: THREE.Object3D): THREE.Vector3 {
   root.add(model);
-  const inRoot = () => {
-    model.updateMatrixWorld(true);
-    return root.worldToLocal(model.localToWorld(barrelTip(model)));
-  };
+  root.updateMatrixWorld(true);
   const box0 = new THREE.Box3().setFromObject(model);
-  if (inRoot().z > (box0.min.z + box0.max.z) / 2) model.rotateY(Math.PI);
-  model.updateMatrixWorld(true);
+  if (barrelTip(model, root).z > (box0.min.z + box0.max.z) / 2) model.rotateY(Math.PI);
+  root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(model);
   const size = box.getSize(new THREE.Vector3());
   model.position.x -= (box.min.x + box.max.x) * 0.5;
   model.position.y -= box.min.y + size.y * 0.28;
   model.position.z -= box.max.z;
-  return inRoot();
+  root.updateMatrixWorld(true);
+  return barrelTip(model, root);
 }
 
-function barrelTip(root: THREE.Object3D): THREE.Vector3 {
-  root.updateMatrixWorld(true);
-  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+function barrelTip(model: THREE.Object3D, space: THREE.Object3D): THREE.Vector3 {
+  model.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(space.matrixWorld).invert();
   const pts: THREE.Vector3[] = [];
-  root.traverse((obj) => {
+  model.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     const pos = mesh.isMesh ? mesh.geometry?.getAttribute("position") : null;
     if (!mesh.isMesh || !pos) return;
@@ -96,19 +97,22 @@ function barrelTip(root: THREE.Object3D): THREE.Vector3 {
     if (p.z > maxZ) maxZ = p.z;
   }
   const span = Math.max(0.001, maxZ - minZ);
-  const cluster = (end: "min" | "max") => {
-    const sel = pts.filter((p) => (end === "min" ? p.z < minZ + span * 0.08 : p.z > maxZ - span * 0.08));
+  const cluster = (end: "min" | "max", frac: number) => {
+    const sel = pts.filter((p) => (end === "min" ? p.z < minZ + span * frac : p.z > maxZ - span * frac));
     const c = new THREE.Vector3();
-    for (const p of sel) c.add(p);
+    let minY = Infinity;
+    for (const p of sel) {
+      c.add(p);
+      if (p.y < minY) minY = p.y;
+    }
     c.multiplyScalar(1 / Math.max(1, sel.length));
-    let reach = 0;
-    for (const p of sel) reach = Math.max(reach, Math.hypot(p.x - c.x, p.y - c.y));
-    return { c, reach };
+    return { c, minY };
   };
-  const front = cluster("min");
-  const back = cluster("max");
-  const bore = front.reach <= back.reach ? front.c : back.c;
-  bore.z += front.reach <= back.reach ? -0.012 : 0.012;
+  const front = cluster("min", 0.16);
+  const back = cluster("max", 0.16);
+  const barrelAtMin = front.minY >= back.minY;
+  const bore = cluster(barrelAtMin ? "min" : "max", 0.05).c;
+  bore.z += barrelAtMin ? -0.012 : 0.012;
   return bore;
 }
 
@@ -287,7 +291,14 @@ export function buildGun(id: WeaponId): Viewmodel {
   muzzleEmpty.position.copy(muzzle);
   pivot.add(muzzleEmpty);
   const flash = flashAt(muzzleEmpty, owned, new THREE.Vector3());
+  const grip = createHand(0.013, { arm: false });
+  grip.rotation.set(-1.05, 0.15, 0.35);
+  grip.position.set(0.02, -0.055, 0.03);
+  pivot.add(grip);
   root.position.copy(hold);
+  const aimDist = 2.4;
+  const aimYaw = Math.atan2(hold.x + muzzle.x, aimDist);
+  const aimPitch = Math.atan2(-(hold.y + muzzle.y), aimDist);
   const pose = (fraction: number, shotgun: boolean) => {
     const pump = pivot.children.find((child) => child.userData.pump) as THREE.Mesh | undefined;
     if (fraction <= 0.001) {
@@ -331,6 +342,8 @@ export function buildGun(id: WeaponId): Viewmodel {
     root,
     flash,
     hold,
+    aimYaw,
+    aimPitch,
     pose,
     dispose: () => {
       owned.geos.forEach((geo) => geo.dispose());

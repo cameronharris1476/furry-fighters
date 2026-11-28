@@ -1,4 +1,4 @@
-# Furry Front
+# Furry Fighters
 
 A cartoon first-person wave shooter. Mascot-suit animals rush the arena, pop into smoke, and drop coins. Coins buy spinning loot crates that upgrade your guns, health, and abilities. Built for a phone in landscape, and it also plays with a mouse and keyboard.
 
@@ -13,14 +13,14 @@ npm run dev
 
 Open the URL Vite prints (port **8737**). On a phone, use landscape. In portrait the game asks you to rotate.
 
-The installed site is [https://cameronharris1476.github.io/furry-front/](https://cameronharris1476.github.io/furry-front/). Co-op invite links use the address of the page you opened, so hosting from that site texts a `github.io` join link.
+The installed site is [https://cameronharris1476.github.io/furry-fighters/](https://cameronharris1476.github.io/furry-fighters/). Co-op invite links use the address of the page you opened, so hosting from that site texts a `github.io` join link.
 
 ```bash
 npm run build
 npm run preview
 ```
 
-`npm run build` writes a single self-contained `dist/index.html` (JS and CSS inlined) plus `manifest.webmanifest`, `sw.js`, and icons. Paths are relative, so the folder can live at a subpath such as `https://<user>.github.io/furry-front/`. Add it to the home screen for a standalone icon. The app saves the run on this device, including when iOS suspends it, and the menu offers Continue. A service worker loads the newest `index.html` when you are online and falls back to the last copy when you are not. `.github/workflows/pages.yml` builds `dist/` and deploys it to GitHub Pages after the repo is on GitHub.
+`npm run build` writes a single self-contained `dist/index.html` (JS and CSS inlined) plus `manifest.webmanifest`, `sw.js`, and icons. The site is built for `https://<user>.github.io/furry-fighters/`. Add it to the home screen for a standalone icon. The app saves the run on this device, including when iOS suspends it, and the menu offers Continue. A service worker loads the newest `index.html` when you are online and falls back to the last copy when you are not. `.github/workflows/pages.yml` builds `dist/` and deploys it to GitHub Pages after the repo is on GitHub.
 
 ## Controls
 
