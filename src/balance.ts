@@ -48,14 +48,14 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   shotgun: {
     id: "shotgun",
     name: "Scatter",
-    damage: 8,
-    pellets: 8,
-    spread: 8.2,
-    rpm: 78,
+    damage: 16,
+    pellets: 12,
+    spread: 4.2,
+    rpm: 85,
     mag: 6,
-    reload: 1.85,
-    range: 26,
-    falloff: 14,
+    reload: 1.7,
+    range: 22,
+    falloff: 12,
     color: 0xffb703,
   },
   rifle: {
@@ -158,6 +158,7 @@ export function planWave(wave: number): EnemyKind[] {
 
 export interface GunBonus {
   owned: boolean;
+  rank: number;
   dmg: number;
   rpm: number;
   mag: number;
@@ -178,7 +179,7 @@ export interface BuildState {
 }
 
 export function createBuild(): BuildState {
-  const gun = (owned: boolean): GunBonus => ({ owned, dmg: 0, rpm: 0, mag: 0, reload: 0 });
+  const gun = (owned: boolean): GunBonus => ({ owned, rank: owned ? 1 : 0, dmg: 0, rpm: 0, mag: 0, reload: 0 });
   return {
     maxHp: 100,
     speed: 0,
@@ -215,13 +216,14 @@ export interface GunStats {
 export function computeGun(build: BuildState, id: WeaponId): GunStats {
   const def = WEAPONS[id];
   const g = build.guns[id];
+  const rank = Math.max(g.owned ? 1 : 0, g.rank || 0);
   const rpmMul = Math.min(2.4, 1 + g.rpm + build.allRpm);
   const dmgMul = 1 + g.dmg + build.allDmg;
   const magMul = 1 + g.mag + build.allMag;
   const reloadCut = Math.min(0.62, g.reload + build.allReload);
   return {
     id,
-    name: def.name,
+    name: rank > 1 ? `${def.name} ★${rank}` : def.name,
     damage: def.damage * dmgMul,
     pellets: def.pellets,
     spread: def.spread,
@@ -239,11 +241,15 @@ const ABILITY_CD: Record<AbilityId, number> = { dash: 6, grenade: 10, slow: 16, 
 export function abilityCooldown(build: BuildState, id: AbilityId): number {
   const lvl = build.abilities[id];
   if (lvl <= 0) return Infinity;
-  return ABILITY_CD[id] * Math.pow(0.9, lvl - 1);
+  return ABILITY_CD[id] * Math.pow(0.78, lvl - 1);
 }
 
 export function grenadeDamage(build: BuildState): number {
-  return 58 * (1 + 0.22 * Math.max(0, build.abilities.grenade - 1) + build.allDmg);
+  return 160 * (1 + 0.28 * Math.max(0, build.abilities.grenade - 1) + build.allDmg);
+}
+
+export function grenadeRadius(build: BuildState): number {
+  return 8.4 * (1 + 0.12 * Math.max(0, build.abilities.grenade - 1));
 }
 
 export function shockDamage(build: BuildState): number {
@@ -407,19 +413,24 @@ function applyRewardCore(build: BuildState, reward: RewardTemplate): ApplyResult
       return { detail: `${reward.name}: reload speed up`, hpGain: 0 };
     case "unlock": {
       const g = build.guns[e.gun];
+      const name = WEAPONS[e.gun].name;
       if (!g.owned) {
         g.owned = true;
-        return { detail: `${WEAPONS[e.gun].name} unlocked`, hpGain: 0, unlock: e.gun };
+        g.rank = 1;
+        return { detail: `${name} unlocked`, hpGain: 0, unlock: e.gun };
       }
-      g.dmg += 0.12;
-      return { detail: `${WEAPONS[e.gun].name} owned — damage +12%`, hpGain: 0 };
+      g.rank = Math.max(1, g.rank || 1) + 1;
+      g.dmg += 0.16;
+      g.rpm += 0.1;
+      g.mag += 0.18;
+      return { detail: `${name} ★${g.rank}: damage, fire rate, and magazine up`, hpGain: 0 };
     }
     case "ability": {
       const lvl = build.abilities[e.ability];
       build.abilities[e.ability] = lvl + 1;
       const label = ABILITY_PRETTY[e.ability];
       if (lvl === 0) return { detail: `${label} unlocked`, hpGain: 0 };
-      return { detail: `${label} upgraded to level ${lvl + 1}`, hpGain: 0 };
+      return { detail: `${label} ★${lvl + 1}: stronger, shorter cooldown`, hpGain: 0 };
     }
   }
 }

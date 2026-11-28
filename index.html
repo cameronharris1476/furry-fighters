@@ -35,7 +35,7 @@
         </div>
         <ul class="how">
           <li>Left stick moves. Swipe the open screen to look. The aim stick in the bottom-right is for fine aim and fires while you hold it.</li>
-          <li>Jump, reload, gun, and shop sit above the aim stick.</li>
+          <li>Jump, gun, and shop sit above the aim stick. An empty gun reloads itself.</li>
           <li>Desktop: click to shoot, mouse to look, WASD, R, Space, B shop.</li>
         </ul>
         <button id="btn-continue" type="button" hidden>Continue</button>
@@ -103,15 +103,14 @@
       <div id="aimstick"><div id="aimknob"></div></div>
       <div id="cluster">
         <div class="ability-row">
-          <button id="ab-dash" class="ab" type="button" data-ability="dash" hidden><span class="veil"></span>DASH</button>
-          <button id="ab-grenade" class="ab" type="button" data-ability="grenade" hidden><span class="veil"></span>NADE</button>
-          <button id="ab-slow" class="ab" type="button" data-ability="slow" hidden><span class="veil"></span>SLOW</button>
-          <button id="ab-shock" class="ab" type="button" data-ability="shock" hidden><span class="veil"></span>WAVE</button>
+          <button id="ab-dash" class="ab" type="button" data-ability="dash" hidden><span class="veil"></span><span class="ab-label">DASH</span></button>
+          <button id="ab-grenade" class="ab" type="button" data-ability="grenade" hidden><span class="veil"></span><span class="ab-label">NADE</span></button>
+          <button id="ab-slow" class="ab" type="button" data-ability="slow" hidden><span class="veil"></span><span class="ab-label">SLOW</span></button>
+          <button id="ab-shock" class="ab" type="button" data-ability="shock" hidden><span class="veil"></span><span class="ab-label">WAVE</span></button>
         </div>
         <div class="utility-row">
           <button id="btn-switch" type="button">GUN</button>
           <button id="btn-jump" type="button">JUMP</button>
-          <button id="btn-reload" type="button">RELOAD</button>
           <button id="btn-shop" type="button">SHOP</button>
         </div>
       </div>

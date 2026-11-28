@@ -128,19 +128,56 @@ const through = await host.evaluate(async () => {
 });
 assert(through.boards > 0 && through.before > 0 && through.after < through.before, `shot blocked by barricade ${JSON.stringify(through)}`);
 
-await host.evaluate(() => window.__game.spawn("fox", 0, 1.2));
-await guest.evaluate(() => window.__game.teleport(0, -2.2, Math.PI, 0));
+assert((await guest.evaluate(() => document.getElementById("btn-reload"))) === null, "reload button should be gone");
+const target = await host.evaluate(() => {
+  window.__game.quiet();
+  window.__game.clearMobs();
+  window.__game.spawn("bear", 18, 14);
+  window.__game.spawn("fox", -2, -11);
+  window.__game.pinMobs();
+  const fox = window.__game.snapshot().enemies.find((e) => Math.hypot(e.x + 2, e.z + 11) < 1.2);
+  return { id: fox.id, hp: fox.hp, hits: window.__game.fx().hits };
+});
+assert(target.hp > 30 && Math.abs(target.id) > 0, `fox not spawned off origin ${JSON.stringify(target)}`);
+await guest.evaluate(() => window.__game.teleport(-2, -14, Math.PI, -0.05));
+await host.waitForFunction(() => {
+  const coop = window.__game.coop();
+  return coop.remotes >= 1;
+}, { timeout: 4000 });
+await host.waitForTimeout(350);
 const guestCoins = await guest.evaluate(() => window.__game.snapshot().coins);
+const guestShotsBefore = await guest.evaluate(() => window.__game.fx().shots);
 await guest.evaluate(async () => {
   const look = document.getElementById("aimstick");
   const rect = look.getBoundingClientRect();
   const cx = rect.left + rect.width / 2;
   const cy = rect.top + rect.height / 2;
-  look.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 3, pointerType: "touch", buttons: 1, clientX: cx, clientY: cy }));
-  await new Promise((r) => setTimeout(r, 2200));
-  look.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 3, pointerType: "touch", buttons: 0, clientX: cx, clientY: cy }));
+  for (let i = 0; i < 10; i++) {
+    look.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 7, pointerType: "touch", clientX: cx, clientY: cy, buttons: 1 }));
+    await new Promise((r) => setTimeout(r, 180));
+  }
+  look.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 7, pointerType: "touch", clientX: cx, clientY: cy, buttons: 0 }));
 });
-await guest.waitForFunction((before) => window.__game.snapshot().coins > before, guestCoins, { timeout: 8000 });
+const guestFx = await guest.evaluate(() => window.__game.fx());
+assert(guestFx.shots > guestShotsBefore, `aim stick did not fire on the guest ${JSON.stringify(guestFx)}`);
+const struck = await host.evaluate((id) => {
+  const snap = window.__game.snapshot();
+  const fox = snap.enemies.find((e) => e.id === id);
+  return { hp: fox ? fox.hp : 0, alive: !!fox, hits: window.__game.fx().hits, seen: window.__game.fx().seen };
+}, target.id);
+assert(struck.hits >= 1, `host never applied a guest hit ${JSON.stringify({ target, struck, guestFx })}`);
+assert(!struck.alive || struck.hp === 0, `guest aim-stick shots did not kill the off-origin fox ${JSON.stringify({ target, struck, guestFx })}`);
+await host.waitForTimeout(400);
+const money = {
+  host: await host.evaluate(() => window.__game.coop()),
+  guest: await guest.evaluate(() => ({ coins: window.__game.snapshot().coins, id: window.__game.coop().localId, fx: window.__game.fx() })),
+};
+assert(money.guest.coins > guestCoins, `kill did not pay the guest ${JSON.stringify({ guestCoins, money, struck })}`);
+await host.waitForTimeout(250);
+const bang = await guest.evaluate(() => window.__game.fx());
+const hostShots = await host.evaluate(() => window.__game.fx().shots);
+assert(hostShots > 0, `host never fired during the barricade check ${hostShots}`);
+assert(bang.seen > 0, `guest missed host tracers ${JSON.stringify({ bang, hostShots })}`);
 
 const hpBefore = await guest.evaluate(() => window.__game.snapshot().hp);
 await host.evaluate(() => window.__game.spawn("bear", 0.2, -1.8));

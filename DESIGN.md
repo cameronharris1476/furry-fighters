@@ -41,13 +41,14 @@ Prizes change the live build, not a cosmetic inventory:
 
 - Body: max HP, move speed, regen, jump
 - Guns: damage, fire rate, magazine, reload, and unlocks for Spray (SMG), Scatter (shotgun), Marksman (rifle)
-- Abilities: dash, grenade, slow-time, shockwave. A duplicate raises the ability's level (shorter cooldown, stronger effect)
+- Abilities: dash, grenade, slow-time, shockwave. A duplicate raises the ability's level (shorter cooldown, stronger effect, shown as ★2)
+- A duplicate weapon unlock raises that gun's rank the same way (Scatter ★2) with more damage, fire rate, and magazine size
 
 You start with a sidearm and a little out-of-combat regen. Unlocking a gun you already own adds damage instead. Magazines refill when a crate resolves so the new size is obvious. Wave 1 pays enough, if you clear it, for one Driftwood Crate.
 
 ## Guns and abilities
 
-Sidearm is the starter. Spray is fast and loose. Scatter is eight pellets with harsh falloff. Marksman is the accurate high-damage rifle. Headshots deal 1.75×. Shots stop on walls and pillars.
+Sidearm is the starter. Spray is fast and loose. Scatter is twelve pellets in a tight cone, hard-hitting up close and weak at range. Marksman is the accurate high-damage rifle. Headshots deal 1.75×. Shots stop on walls and pillars. Grenades explode in a wide, high-damage blast. Guns reload themselves when the magazine is empty.
 
 Dash is a short burst with a moment of safety. Grenades arc and pop. Slow-time drags enemies and their coconuts, not you. Shockwave knocks the crowd back.
 

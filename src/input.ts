@@ -145,10 +145,10 @@ export class Input {
     if (aim && aimKnob) {
       let lid: number | null = null;
       const max = 46;
-      const move = (e: PointerEvent) => {
+      const place = (clientX: number, clientY: number) => {
         const rect = aim.getBoundingClientRect();
-        let dx = e.clientX - (rect.left + rect.width / 2);
-        let dy = e.clientY - (rect.top + rect.height / 2);
+        let dx = clientX - (rect.left + rect.width / 2);
+        let dy = clientY - (rect.top + rect.height / 2);
         const len = Math.hypot(dx, dy) || 1;
         const cl = Math.min(len, max);
         dx = (dx / len) * cl;
@@ -156,6 +156,13 @@ export class Input {
         aimKnob.style.transform = `translate(${dx}px, ${dy}px)`;
         this.aimX = dx / max;
         this.aimY = dy / max;
+      };
+      const release = () => {
+        lid = null;
+        this.aimHeld = false;
+        this.aimX = 0;
+        this.aimY = 0;
+        aimKnob.style.transform = "translate(0px, 0px)";
       };
       aim.addEventListener("pointerdown", (e) => {
         e.preventDefault();
@@ -166,22 +173,44 @@ export class Input {
         } catch {
           /* synthetic events */
         }
-        move(e);
+        place(e.clientX, e.clientY);
       });
       aim.addEventListener("pointermove", (e) => {
         if (lid !== e.pointerId) return;
-        move(e);
+        place(e.clientX, e.clientY);
       });
       const end = (e: PointerEvent) => {
         if (lid !== e.pointerId) return;
-        lid = null;
-        this.aimHeld = false;
-        this.aimX = 0;
-        this.aimY = 0;
-        aimKnob.style.transform = "translate(0px, 0px)";
+        release();
       };
       aim.addEventListener("pointerup", end);
       aim.addEventListener("pointercancel", end);
+      aim.addEventListener(
+        "touchstart",
+        (e) => {
+          if (e.cancelable) e.preventDefault();
+          const t = e.changedTouches[0];
+          if (!t) return;
+          this.aimHeld = true;
+          place(t.clientX, t.clientY);
+        },
+        { passive: false },
+      );
+      aim.addEventListener(
+        "touchmove",
+        (e) => {
+          if (e.cancelable) e.preventDefault();
+          const t = e.changedTouches[0];
+          if (t) place(t.clientX, t.clientY);
+        },
+        { passive: false },
+      );
+      const endTouch = (e: TouchEvent) => {
+        if (e.touches.length > 0) return;
+        release();
+      };
+      aim.addEventListener("touchend", endTouch);
+      aim.addEventListener("touchcancel", endTouch);
     }
 
     let lookId: number | null = null;
@@ -238,9 +267,6 @@ export class Input {
     };
     hold("btn-jump", () => {
       this.edges.jump = true;
-    });
-    hold("btn-reload", () => {
-      this.edges.reload = true;
     });
     hold("btn-shop", () => {
       this.edges.shop = true;

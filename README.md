@@ -29,7 +29,7 @@ Landscape touch:
 - Left stick moves
 - Swipe the open screen to look around. That turn is direct and does not fire. The aim stick stays fixed in the bottom-right for fine aim, and the gun fires the whole time it is held. The two work together. A light aim assist sticks to nearby mascots while you fire
 - The gear on the menu and in the shop has Aim sensitivity and Look (swipe) sensitivity. Both save on this device and apply immediately
-- JUMP, RELOAD, GUN, and SHOP sit above the aim stick
+- JUMP, GUN, and SHOP sit above the aim stick. An empty gun reloads on its own
 - Pick Dale, Rusty, Boone, or Wyatt on the menu. Co-op teammates use that character, with a walk, a jump, and a downed pose, and a name tag in that character's color. Your sleeves and hands match in first person
 - Graphics stay on the high preset. On a phone the pixel ratio is capped so the bloom pass can still hold a high frame rate
 - Host co-op, then Text invite. That opens Messages with the join link and room code filled in. Copy link and Share sheet are the backups. Switching to Messages keeps the same room; come back and the link still works. The free PeerJS broker has no TURN relay, and the host tab has to stay open

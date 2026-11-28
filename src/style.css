@@ -508,6 +508,7 @@ body.touch-ui #cluster { display: flex; flex-direction: row-reverse; align-items
   background: rgba(255, 243, 223, 0.94);
   font-size: 11px;
   padding: 0 6px;
+  white-space: nowrap;
 }
 .ab.locked { display: none; }
 .ab .veil {

@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import {
   CASES,
   REWARDS,
+  abilityCooldown,
   applyReward,
   computeGun,
   createBuild,
+  grenadeDamage,
+  grenadeRadius,
   planWave,
   rewardById,
   rollRarity,
@@ -57,13 +60,33 @@ applyReward(build, rewardById("vitamins")!);
 assert.equal(build.maxHp, 120);
 applyReward(build, rewardById("unlock-smg")!);
 assert.equal(build.guns.smg.owned, true);
-const before = build.guns.smg.dmg;
+assert.equal(build.guns.smg.rank, 1);
+const before = computeGun(build, "smg");
 applyReward(build, rewardById("unlock-smg")!);
-assert.ok(build.guns.smg.dmg > before);
+const ranked = computeGun(build, "smg");
+assert.equal(build.guns.smg.rank, 2);
+assert.ok(ranked.damage > before.damage);
+assert.ok(ranked.rpm > before.rpm);
+assert.ok(ranked.mag > before.mag);
+assert.equal(ranked.name, "Spray ★2");
 applyReward(build, rewardById("unlock-dash")!);
 assert.equal(build.abilities.dash, 1);
+const dash1 = abilityCooldown(build, "dash");
 applyReward(build, rewardById("unlock-dash")!);
 assert.equal(build.abilities.dash, 2);
+assert.ok(abilityCooldown(build, "dash") < dash1);
+
+const scatter = computeGun(createBuild(), "shotgun");
+assert.equal(scatter.pellets, 12);
+assert.equal(scatter.damage, 16);
+assert.ok(scatter.spread < 5);
+const nade = createBuild();
+nade.abilities.grenade = 1;
+assert.ok(grenadeDamage(nade) >= 160);
+assert.ok(grenadeRadius(nade) >= 8);
+nade.abilities.grenade = 2;
+assert.ok(grenadeDamage(nade) > 160);
+assert.ok(grenadeRadius(nade) > 8.4);
 
 const legendary = rollRarity(CASES[2].odds, () => 0.99);
 assert.equal(legendary, "legendary");

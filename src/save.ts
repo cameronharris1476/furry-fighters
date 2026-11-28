@@ -131,8 +131,10 @@ function mergeBuild(raw: Partial<BuildState> | undefined): BuildState {
   for (const id of WEAPONS) {
     const gun = raw.guns?.[id];
     if (!gun) continue;
+    const owned = !!gun.owned || id === "sidearm";
     base.guns[id] = {
-      owned: !!gun.owned || id === "sidearm",
+      owned,
+      rank: Math.max(owned ? 1 : 0, Math.round(Number(gun.rank) || 0)),
       dmg: Number(gun.dmg) || 0,
       rpm: Number(gun.rpm) || 0,
       mag: Number(gun.mag) || 0,

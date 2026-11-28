@@ -10,6 +10,7 @@ import {
   createBuild,
   describeBuild,
   grenadeDamage,
+  grenadeRadius,
   jumpVelocity,
   moveSpeed,
   planWave,
@@ -48,6 +49,7 @@ const WIN_INDEX = 36;
 
 const _aim = new THREE.Vector3();
 const _shot = new THREE.Vector3();
+const _origin = new THREE.Vector3();
 const _tan = new THREE.Vector3();
 const _bit = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
@@ -96,6 +98,7 @@ interface Proj {
   damage: number;
   life: number;
   kind: "throw" | "grenade";
+  radius: number;
   bounces: number;
   slowable: boolean;
   dead: boolean;
@@ -201,6 +204,12 @@ export class Game {
   private reviveHeld = false;
   private lastPlayers: { id: string; name: string; color: number; folk: FolkId; x: number; y: number; z: number; yaw: number; down: boolean; hp: number; maxHp: number }[] = [];
   private remoteShotAt = new Map<string, number>();
+  private remoteShotSeq = new Map<string, number>();
+  private fxShots = 0;
+  private guestHits = 0;
+  private fxSeen = 0;
+  private recentBangs: { id: string; shot: ShotPacket }[] = [];
+  private bangSeen = new Map<string, number>();
   private nextNid = 1;
   private netSendT = 0;
   private reviveT = 0;
@@ -369,7 +378,14 @@ export class Game {
     const paused = soloPause || this.freeze || document.hidden || this.phase === "gameover";
     if (!paused) this.simulate(dt, edges);
     else this.positionCamera();
-    for (const e of this.enemies) syncEnemy(e, this.camera);
+    for (const e of this.enemies) {
+      if (e.netPuppet) {
+        e.hitFlash = Math.max(0, e.hitFlash - dt * 4);
+        if (!e.alive) e.deadTimer += dt;
+      }
+      syncEnemy(e, this.camera);
+    }
+    if (this.session.role === "client") this.updateFx(dt);
     this.hud.sync(this.hudState());
     this.render();
   }
@@ -540,15 +556,19 @@ export class Game {
     this.player.mags[gun.id] -= 1;
     this.player.shotT = 60 / gun.rpm;
     this.audio.shoot(gun.id);
-    this.flashT = 0.04;
+    this.flashT = 0.09;
     this.kick = 1;
-    if (gun.id === "shotgun") this.shake = Math.min(1, this.shake + 0.28);
+    if (gun.id === "shotgun") this.shake = Math.min(1, this.shake + 0.34);
     this.camera.getWorldDirection(_aim);
+    const ox = this.camera.position.x;
+    const oy = this.camera.position.y;
+    const oz = this.camera.position.z;
+    this.fxShots += 1;
     if (this.session.role === "client") {
       this.session.sendShot({
-        ox: this.camera.position.x,
-        oy: this.camera.position.y,
-        oz: this.camera.position.z,
+        ox,
+        oy,
+        oz,
         dx: _aim.x,
         dy: _aim.y,
         dz: _aim.z,
@@ -558,15 +578,33 @@ export class Game {
         range: gun.range,
         falloff: gun.falloff,
       });
-      this.tracer(this.camera.position.x, this.camera.position.y, this.camera.position.z, this.camera.position.x + _aim.x * 8, this.camera.position.y + _aim.y * 8, this.camera.position.z + _aim.z * 8);
+      if (this.paintShot(ox, oy, oz, _aim.x, _aim.y, _aim.z, gun.pellets, gun.spread, gun.range)) {
+        this.hud.hit();
+        this.audio.hit();
+      }
       return;
     }
     const spread = THREE.MathUtils.degToRad(gun.spread);
     this.creditId = null;
+    _origin.set(ox, oy, oz);
     for (let i = 0; i < gun.pellets; i++) {
       this.pelletDir(_aim, spread, _shot);
-      this.firePellet(this.camera.position, _shot, gun.damage, gun.range, gun.falloff);
+      this.firePellet(_origin, _shot, gun.damage, gun.range, gun.falloff);
     }
+    this.noteBang("host", {
+      ox,
+      oy,
+      oz,
+      dx: _aim.x,
+      dy: _aim.y,
+      dz: _aim.z,
+      damage: gun.damage,
+      pellets: gun.pellets,
+      spread: gun.spread,
+      range: gun.range,
+      falloff: gun.falloff,
+      seq: this.fxShots,
+    });
     if (this.player.mags[gun.id] <= 0) this.startReload(gun);
   }
 
@@ -586,7 +624,7 @@ export class Game {
     out.normalize();
   }
 
-  private firePellet(origin: THREE.Vector3, dir: THREE.Vector3, damage: number, range: number, falloff: number): void {
+  private firePellet(origin: THREE.Vector3, dir: THREE.Vector3, damage: number, range: number, falloff: number): boolean {
     const ox = origin.x;
     const oy = origin.y;
     const oz = origin.z;
@@ -606,12 +644,41 @@ export class Game {
       }
     }
     this.tracer(ox, oy, oz, ox + dir.x * best, oy + dir.y * best, oz + dir.z * best);
-    if (!hit) return;
+    if (!hit) return false;
     let dmg = damage * (head ? 1.75 : 1);
     if (falloff > 0) dmg *= 1 - Math.min(1, best / falloff) * 0.75;
     this.damageEnemy(hit, dmg, this.creditId);
     this.hud.hit();
     this.audio.hit();
+    return true;
+  }
+
+  private paintShot(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, pellets: number, spreadDeg: number, range: number): boolean {
+    const spread = THREE.MathUtils.degToRad(spreadDeg);
+    const n = Math.max(1, Math.min(16, pellets | 0));
+    let touched = false;
+    for (let i = 0; i < n; i++) {
+      _aim.set(dx, dy, dz);
+      if (_aim.lengthSq() < 1e-8) _aim.set(0, 0, -1);
+      _aim.normalize();
+      this.pelletDir(_aim, spread, _shot);
+      let dist = Math.min(range, 36);
+      const walls = this.map?.colliders ?? [];
+      if (walls.length) dist = Math.min(dist, firstWall(ox, oy, oz, _shot.x, _shot.y, _shot.z, walls, dist));
+      for (const e of this.enemies) {
+        if (!e.alive) continue;
+        for (const hb of hurtboxes(e)) {
+          const t = raySphere(ox, oy, oz, _shot.x, _shot.y, _shot.z, hb.x, hb.y, hb.z, hb.r);
+          if (t !== null && t < dist) {
+            dist = t;
+            touched = true;
+            e.hitFlash = 1;
+          }
+        }
+      }
+      this.tracer(ox, oy, oz, ox + _shot.x * dist, oy + _shot.y * dist, oz + _shot.z * dist);
+    }
+    return touched;
   }
 
   private damageEnemy(e: Enemy, dmg: number, credit: string | null = this.creditId): void {
@@ -804,32 +871,6 @@ export class Game {
       return false;
     });
 
-    for (const s of this.shocks) {
-      s.r += s.speed * dt;
-      s.mesh.position.set(s.x, 0.08, s.z);
-      s.mesh.scale.setScalar(Math.max(0.2, s.r));
-      (s.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - s.r / s.maxR);
-      if (s.fromBoss) {
-        for (const body of this.livingPlayers()) {
-          if (s.hitIds.has(body.id) || body.y > 0.75) continue;
-          const dx = body.x - s.x;
-          const dz = body.z - s.z;
-          const d = Math.hypot(dx, dz);
-          if (Math.abs(d - s.r) < 0.9) {
-            s.hitIds.add(body.id);
-            const len = d || 1;
-            this.hurtBody(body.id, s.damage, (dx / len) * 9, (dz / len) * 9);
-          }
-        }
-      }
-    }
-    this.shocks = this.shocks.filter((s) => {
-      if (s.r < s.maxR) return true;
-      s.mesh.removeFromParent();
-      (s.mesh.material as THREE.Material).dispose();
-      return false;
-    });
-
     for (const c of this.coins) {
       c.age += dt;
       c.mesh.rotation.y += dt * 4;
@@ -855,7 +896,36 @@ export class Game {
       c.mesh.removeFromParent();
       return false;
     });
+    this.updateFx(dt);
+  }
 
+  private updateFx(dt: number): void {
+    const hurt = this.session.role === "host";
+    for (const s of this.shocks) {
+      s.r += s.speed * dt;
+      s.mesh.position.set(s.x, 0.08, s.z);
+      s.mesh.scale.setScalar(Math.max(0.2, s.r));
+      (s.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - s.r / s.maxR);
+      if (hurt && s.fromBoss) {
+        for (const body of this.livingPlayers()) {
+          if (s.hitIds.has(body.id) || body.y > 0.75) continue;
+          const dx = body.x - s.x;
+          const dz = body.z - s.z;
+          const d = Math.hypot(dx, dz);
+          if (Math.abs(d - s.r) < 0.9) {
+            s.hitIds.add(body.id);
+            const len = d || 1;
+            this.hurtBody(body.id, s.damage, (dx / len) * 9, (dz / len) * 9);
+          }
+        }
+      }
+    }
+    this.shocks = this.shocks.filter((s) => {
+      if (s.r < s.maxR) return true;
+      s.mesh.removeFromParent();
+      (s.mesh.material as THREE.Material).dispose();
+      return false;
+    });
     for (const b of this.bits) {
       if (b.life <= 0) continue;
       b.life -= dt;
@@ -882,12 +952,13 @@ export class Game {
     if (p.dead) return;
     p.dead = true;
     if (p.kind === "grenade") {
+      const radius = Math.max(4, p.radius || 8.4);
       for (const e of this.enemies) {
         if (!e.alive) continue;
         const d = Math.hypot(e.x - p.x, e.z - p.z);
-        if (d < 4.5) {
-          this.damageEnemy(e, p.damage * (1 - d / 5), p.credit);
-          const push = 2.2 * (1 - d / 5);
+        if (d < radius) {
+          this.damageEnemy(e, p.damage * (1 - d / (radius + 0.01)), p.credit);
+          const push = 5.5 * (1 - d / (radius + 0.01));
           const len = d || 1;
           const nx = e.x + ((e.x - p.x) / len) * push;
           const nz = e.z + ((e.z - p.z) / len) * push;
@@ -898,8 +969,11 @@ export class Game {
         }
       }
       this.audio.explode();
-      this.shake = Math.min(1, this.shake + 0.4);
-      this.burst(p.x, Math.max(0.3, p.y), p.z, 0xffb703, 12);
+      this.shake = Math.min(1, this.shake + 0.9);
+      this.burst(p.x, Math.max(0.4, p.y), p.z, 0xfff6d0, 10);
+      this.burst(p.x, Math.max(0.4, p.y), p.z, 0xffb24a, 16);
+      this.spawnShock(p.x, p.z, radius, 0xffb24a, false, 0, 28);
+      if (this.session.role === "host") this.session.broadcastBoom(p.x, Math.max(0.4, p.y), p.z, radius);
     } else {
       this.burst(p.x, Math.max(0.2, p.y), p.z, 0xc47a3a, 5);
     }
@@ -937,8 +1011,9 @@ export class Game {
         vz: _aim.z * 15,
         damage: grenadeDamage(this.build),
         kind: "grenade",
+        radius: grenadeRadius(this.build),
         slowable: false,
-        life: 1.35,
+        life: 1.15,
       });
     } else if (id === "slow") {
       this.player.slowT = slowDuration(this.build);
@@ -1196,13 +1271,14 @@ export class Game {
       reload: this.player.reloadT > 0 ? this.player.reloadT / Math.max(0.01, this.player.reloadDur) : 0,
       gunName: gun.name,
       guns: WEAPON_ORDER.filter((id) => this.build.guns[id].owned).map((id) => ({
-        name: WEAPONS[id].name,
+        name: computeGun(this.build, id).name,
         active: id === this.player.weapon,
       })),
       boss: boss ? { name: boss.name, hp: Math.max(0, boss.hp), max: boss.maxHp } : null,
       abilities: ids.map((id) => ({
         id,
         owned: this.build.abilities[id] > 0,
+        level: this.build.abilities[id],
         pct: this.build.abilities[id] > 0 ? this.player.cd[id] / abilityCooldown(this.build, id) : 0,
       })),
       prompt: "",
@@ -1304,12 +1380,20 @@ export class Game {
     this.scene.add(e.bar);
   }
 
-  private spawnProj(spec: Omit<Proj, "mesh" | "dead" | "bounces" | "credit"> & { credit?: string | null }): void {
+  private spawnProj(spec: Omit<Proj, "mesh" | "dead" | "bounces" | "credit" | "radius"> & { credit?: string | null; radius?: number }): void {
     const mat = new THREE.MeshBasicMaterial({ color: spec.kind === "grenade" ? 0xb6ff5c : 0xc47a3a });
     const mesh = new THREE.Mesh(this.pebble, mat);
+    mesh.scale.setScalar(spec.kind === "grenade" ? 2.4 : 1);
     mesh.position.set(spec.x, spec.y, spec.z);
     this.scene.add(mesh);
-    this.projs.push({ ...spec, credit: spec.credit ?? null, bounces: 0, dead: false, mesh });
+    this.projs.push({
+      ...spec,
+      radius: spec.radius ?? (spec.kind === "grenade" ? 8.4 : 0.6),
+      credit: spec.credit ?? null,
+      bounces: 0,
+      dead: false,
+      mesh,
+    });
   }
 
   private spawnShock(x: number, z: number, maxR: number, color: number, fromBoss: boolean, damage: number, speed: number): void {
@@ -1354,7 +1438,7 @@ export class Game {
     pos.setXYZ(0, x1, y1, z1);
     pos.setXYZ(1, x2, y2, z2);
     pos.needsUpdate = true;
-    slot.life = 0.045;
+    slot.life = 0.12;
     slot.line.visible = true;
   }
 
@@ -1366,7 +1450,7 @@ export class Game {
       this.scene.add(mesh);
       this.bits.push({ mesh, mat, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, max: 1 });
     }
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 48; i++) {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(6), 3));
       const mat = new THREE.LineBasicMaterial({ color: 0xfff3c4, transparent: true, opacity: 0.85 });
@@ -1862,7 +1946,7 @@ export class Game {
       mx: mv.x,
       my: mv.y,
       damage: id === "grenade" ? grenadeDamage(this.build) : shockDamage(this.build),
-      radius: shockRadius(this.build),
+      radius: id === "grenade" ? grenadeRadius(this.build) : shockRadius(this.build),
       slow: slowDuration(this.build),
     });
     if (id === "slow") this.audio.dash();
@@ -1876,6 +1960,14 @@ export class Game {
     this.session.onSnap = (snap) => this.applySnap(snap);
     this.session.onShot = (id, shot) => this.applyRemoteShot(id, shot);
     this.session.onAbility = (id, ability) => this.applyGuestAbility(id, ability);
+    this.session.onBang = (id, shot) => this.showBang(id, shot);
+    this.session.onBoom = (x, y, z, radius) => {
+      this.spawnShock(x, z, radius, 0xffb24a, false, 0, 28);
+      this.burst(x, y, z, 0xfff6d0, 10);
+      this.burst(x, y, z, 0xffb24a, 14);
+      this.audio.explode();
+      this.shake = Math.min(1, this.shake + 0.75);
+    };
     this.session.onHostLeft = () => {
       this.hud.toast("Host left. The run stays on your screen, but the link is dead.");
       this.clearCrew();
@@ -1884,7 +1976,8 @@ export class Game {
   }
 
   private sessionTick(dt: number): void {
-    this.syncCrew(this.session.role === "client" ? [] : [...this.session.remotes.values()]);
+    if (this.session.role === "client") this.syncCrew(this.lastPlayers.filter((p) => p.id !== this.session.localId));
+    else this.syncCrew([...this.session.remotes.values()]);
     if (this.session.role === "host") {
       this.repairRemotes(dt);
       this.tickRevive(dt);
@@ -1956,6 +2049,7 @@ export class Game {
       players,
       bonusWave: this.waveBonus.wave,
       bonus: this.waveBonus.amount,
+      bangs: this.recentBangs.splice(0, this.recentBangs.length),
     };
   }
 
@@ -1992,6 +2086,7 @@ export class Game {
       this.hud.toast(`+${snap.bonus} Wave Bonus`);
     }
     this.lastPlayers = snap.players;
+    for (const bang of snap.bangs ?? []) this.showBang(bang.id, bang.shot);
     this.syncCrew(snap.players.filter((p) => p.id !== this.session.localId));
     if (snap.over && this.phase !== "gameover") this.gameOver();
   }
@@ -2001,7 +2096,9 @@ export class Game {
     for (const snap of list) {
       seen.add(snap.id);
       let enemy = this.enemies.find((e) => e.nid === snap.id);
+      let fresh = false;
       if (!enemy) {
+        fresh = true;
         enemy = createEnemy(snap.kind, Math.max(1, this.wave), snap.x, snap.z);
         enemy.nid = snap.id;
         enemy.netPuppet = true;
@@ -2010,6 +2107,8 @@ export class Game {
         this.scene.add(enemy.bar);
         this.enemies.push(enemy);
       }
+      const prevHp = enemy.hp;
+      const wasAlive = !fresh && enemy.alive;
       enemy.x = snap.x;
       enemy.y = snap.y;
       enemy.z = snap.z;
@@ -2019,6 +2118,15 @@ export class Game {
       enemy.alive = snap.state !== "dead" && snap.hp > 0;
       enemy.state = snap.state;
       if (!enemy.alive) enemy.state = "dead";
+      if (wasAlive && enemy.hp < prevHp - 0.4) {
+        enemy.hitFlash = 1;
+        this.hud.hit();
+        this.audio.hit();
+      }
+      if (wasAlive && !enemy.alive) {
+        this.burst(enemy.x, enemy.height * 0.6, enemy.z, enemy.boss ? 0xffb703 : 0xfff6e8, enemy.boss ? 16 : 8);
+        this.audio.poof();
+      }
     }
     this.enemies = this.enemies.filter((e) => {
       if (!e.netPuppet || seen.has(e.nid)) return true;
@@ -2030,20 +2138,60 @@ export class Game {
   private applyRemoteShot(id: string, shot: ShotPacket): void {
     const remote = this.session.remotes.get(id);
     if (!remote || remote.down) return;
-    const now = performance.now();
-    if (now - (this.remoteShotAt.get(id) ?? 0) < 60) return;
-    this.remoteShotAt.set(id, now);
-    const near = Math.hypot(shot.ox - remote.x, shot.oz - remote.z) < 4;
-    const origin = _bit.set(near ? shot.ox : remote.x, near ? shot.oy : remote.y + 1.55, near ? shot.oz : remote.z);
-    const damage = Math.min(80, Math.max(0, shot.damage));
-    const pellets = Math.min(10, Math.max(1, shot.pellets | 0));
+    const seq = shot.seq | 0;
+    if (seq > 0) {
+      if (seq <= (this.remoteShotSeq.get(id) ?? 0)) return;
+      this.remoteShotSeq.set(id, seq);
+    } else {
+      const now = performance.now();
+      if (now - (this.remoteShotAt.get(`s:${id}`) ?? 0) < 40) return;
+      this.remoteShotAt.set(`s:${id}`, now);
+    }
+    const ox = shot.ox;
+    const oy = shot.oy;
+    const oz = shot.oz;
+    remote.x = ox;
+    remote.z = oz;
+    remote.y = Math.max(0, oy - 1.55);
+    _origin.set(ox, oy, oz);
+    const damage = Math.min(240, Math.max(0, shot.damage));
+    const pellets = Math.min(16, Math.max(1, shot.pellets | 0));
+    const spread = THREE.MathUtils.degToRad(Math.min(22, Math.max(0, shot.spread)));
     this.creditId = id;
+    let hit = false;
     for (let i = 0; i < pellets; i++) {
-      _aim.set(shot.dx, shot.dy, shot.dz).normalize();
-      this.pelletDir(_aim, THREE.MathUtils.degToRad(Math.min(20, shot.spread)), _shot);
-      this.firePellet(origin, _shot, damage, Math.min(90, shot.range), shot.falloff);
+      _aim.set(shot.dx || 0, shot.dy || 0, shot.dz || 0);
+      if (_aim.lengthSq() < 1e-8) _aim.set(-Math.sin(remote.yaw), 0, -Math.cos(remote.yaw));
+      _aim.normalize();
+      this.pelletDir(_aim, spread, _shot);
+      if (this.firePellet(_origin, _shot, damage, Math.min(90, shot.range || 40), Math.max(0, shot.falloff || 0))) hit = true;
     }
     this.creditId = null;
+    if (hit) this.guestHits += 1;
+    this.markFire(id);
+    this.noteBang(id, { ...shot, ox, oy, oz, seq });
+  }
+
+  private noteBang(id: string, shot: ShotPacket): void {
+    this.recentBangs.push({ id, shot });
+    if (this.recentBangs.length > 24) this.recentBangs.shift();
+    this.session.broadcastBang(id, shot);
+  }
+
+  private showBang(id: string, shot: ShotPacket): void {
+    if (id === this.session.localId) return;
+    if (id === "host" && this.session.role === "host") return;
+    const seq = shot.seq | 0;
+    if (seq > 0 && seq <= (this.bangSeen.get(id) ?? 0)) return;
+    if (seq > 0) this.bangSeen.set(id, seq);
+    this.fxSeen += 1;
+    this.markFire(id);
+    this.paintShot(shot.ox, shot.oy, shot.oz, shot.dx, shot.dy, shot.dz, shot.pellets, shot.spread, Math.min(36, shot.range || 24));
+  }
+
+  private markFire(id: string): void {
+    const rig = this.crew.get(id);
+    if (rig) rig.group.userData.fireUntil = this.time + 0.16;
   }
 
   private applyGuestAbility(id: string, ability: AbilityPacket): void {
@@ -2065,10 +2213,11 @@ export class Game {
         vx: (dx / len) * 15,
         vy: (dy / len) * 15 + 3.2,
         vz: (dz / len) * 15,
-        damage: Math.min(90, Math.max(1, ability.damage)),
+        damage: Math.min(420, Math.max(1, ability.damage)),
         kind: "grenade",
+        radius: Math.min(16, Math.max(4, ability.radius || 8.4)),
         slowable: false,
-        life: 1.35,
+        life: 1.15,
         credit: id,
       });
     } else if (ability.id === "shock") {
@@ -2176,6 +2325,7 @@ export class Game {
         moving: this.time < Number(rig.group.userData.movingUntil ?? 0),
         airborne: p.y > 0.35 && !p.down,
         down: p.down,
+        firing: !p.down && this.time < Number(rig.group.userData.fireUntil ?? 0),
       });
     }
     for (const [id, rig] of this.crew) {
@@ -2409,7 +2559,7 @@ export class Game {
       weapons: WEAPON_ORDER.filter((id) => this.build.guns[id].owned),
       abilities: { ...this.build.abilities },
       bosses: boss,
-      enemies: this.enemies.filter((e) => e.alive).map((e) => ({ kind: e.kind, hp: Math.round(e.hp), x: e.x, z: e.z })),
+      enemies: this.enemies.filter((e) => e.alive).map((e) => ({ id: e.nid, kind: e.kind, hp: Math.round(e.hp), x: e.x, z: e.z, flash: e.hitFlash })),
       detail: this.lastDetail,
       calls: this.renderer.info.render.calls,
       between: this.between,
@@ -2438,6 +2588,14 @@ export class Game {
       spawn: (kind: EnemyKind, x: number, z: number) => {
         game.addEnemy(createEnemy(kind, Math.max(1, game.wave), x, z));
       },
+      quiet: () => {
+        game.queue = [];
+        game.spawnT = 1e9;
+      },
+      pinMobs: () => {
+        for (const e of game.enemies) e.speed = 0;
+      },
+      fx: () => ({ shots: game.fxShots, hits: game.guestHits, seen: game.fxSeen }),
       clearMobs: () => game.clearMobs(),
       freeze: (on: boolean) => {
         game.freeze = on;
@@ -2513,6 +2671,8 @@ export class Game {
         peers: game.session.roster(),
         remotes: game.session.remotes.size,
         socket: game.session.socketOpen(),
+        localId: game.session.localId,
+        purse: [...game.session.remotes.values()].map((r) => ({ id: r.id, coins: r.coins })),
       }),
       armRepair: () => game.armRepair(),
       saveNow: () => game.saveRun(),

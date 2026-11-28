@@ -52,6 +52,7 @@ export interface FolkRig {
   armR: THREE.Group;
   head: THREE.Group;
   torso: THREE.Object3D;
+  muzzle: THREE.Mesh;
   folk: FolkId;
 }
 
@@ -103,11 +104,16 @@ export function buildFolk(id: FolkId, name?: string): FolkRig {
   const armL = limb(bob, armColor, -0.32, 1.32, 0.4, 0.07);
   const armR = limb(bob, armColor, 0.32, 1.32, 0.4, 0.07);
   mesh(armR, box, 0x2a2a28, 0, -0.48, 0.16, 0.08, 0.08, 0.28);
+  const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 5), new THREE.MeshBasicMaterial({ color: 0xfff1b0 }));
+  muzzle.position.set(0, -0.62, 0.28);
+  muzzle.visible = false;
+  armR.add(muzzle);
   if (name) bob.add(nameTag(name, look.tag));
-  return { group, bob, hipL, hipR, armL, armR, head, torso, folk: id };
+  return { group, bob, hipL, hipR, armL, armR, head, torso, muzzle, folk: id };
 }
 
-export function poseFolk(rig: FolkRig, time: number, opts: { moving: boolean; airborne: boolean; down: boolean }): void {
+export function poseFolk(rig: FolkRig, time: number, opts: { moving: boolean; airborne: boolean; down: boolean; firing?: boolean }): void {
+  rig.muzzle.visible = !!opts.firing && !opts.down;
   if (opts.down) {
     rig.bob.rotation.x = 0;
     rig.bob.position.y = 0;
@@ -128,7 +134,8 @@ export function poseFolk(rig: FolkRig, time: number, opts: { moving: boolean; ai
     rig.hipL.rotation.x = -0.8;
     rig.hipR.rotation.x = -0.7;
     rig.armL.rotation.x = -0.4;
-    rig.armR.rotation.x = -1.05;
+    rig.armR.rotation.x = opts.firing ? -1.55 : -1.05;
+    rig.armR.rotation.z = opts.firing ? -0.18 : 0;
     rig.head.rotation.x = -0.15;
     return;
   }
@@ -140,6 +147,11 @@ export function poseFolk(rig: FolkRig, time: number, opts: { moving: boolean; ai
   rig.armL.rotation.x = -swing * 0.8;
   rig.armR.rotation.x = -1.05 + Math.sin(time * (opts.moving ? 9 : 1.6)) * 0.04;
   rig.head.rotation.x = -swing * 0.08;
+  if (opts.firing) {
+    rig.armR.rotation.x = -1.55;
+    rig.armR.rotation.z = -0.18;
+    rig.head.rotation.x = -0.08;
+  }
 }
 
 function nameTag(name: string, css: string): THREE.Sprite {
@@ -165,6 +177,7 @@ function nameTag(name: string, css: string): THREE.Sprite {
 }
 
 export function disposeFolk(rig: FolkRig): void {
+  rig.muzzle.geometry.dispose();
   rig.group.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (mesh.isMesh) (mesh.material as THREE.Material).dispose();

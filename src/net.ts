@@ -14,6 +14,7 @@ export interface ShotPacket {
   spread: number;
   range: number;
   falloff: number;
+  seq: number;
 }
 
 export interface AbilityPacket {
@@ -73,15 +74,22 @@ export interface WorldSnap {
   players: RemoteState[];
   bonusWave: number;
   bonus: number;
+  bangs: { id: string; shot: ShotPacket }[];
 }
 
 type ClientMsg =
   | { t: "hello"; name: string; folk?: string }
-  | { t: "move"; x: number; y: number; z: number; yaw: number; pitch: number; repair: boolean; revive: boolean; folk?: string }
+  | { t: "move"; x: number; y: number; z: number; yaw: number; pitch: number; repair: boolean; revive: boolean; folk?: string; shot?: ShotPacket }
   | { t: "shot"; shot: ShotPacket }
   | { t: "ability"; ability: AbilityPacket };
 
-type HostMsg = { t: "start"; map: MapId } | { t: "full" } | { t: "welcome"; color: number } | WorldSnap;
+type HostMsg =
+  | { t: "start"; map: MapId }
+  | { t: "full" }
+  | { t: "welcome"; color: number }
+  | { t: "bang"; id: string; shot: ShotPacket }
+  | { t: "boom"; x: number; y: number; z: number; radius: number }
+  | WorldSnap;
 
 function tagColor(id: FolkId): number {
   return Number.parseInt(folkById(id).tag.slice(1), 16);
@@ -117,12 +125,17 @@ export class Session {
   private origin = "";
   private reviving = false;
   private reopenTimer = 0;
+  private shotSeq = 1;
+  private echo: { shot: ShotPacket; left: number } | null = null;
+  private placed = new Set<string>();
   onStart: ((map: MapId) => void) | null = null;
   onSnap: ((snap: WorldSnap) => void) | null = null;
   onRoster: (() => void) | null = null;
   onHostLeft: (() => void) | null = null;
   onShot: ((id: string, shot: ShotPacket) => void) | null = null;
   onAbility: ((id: string, ability: AbilityPacket) => void) | null = null;
+  onBang: ((id: string, shot: ShotPacket) => void) | null = null;
+  onBoom: ((x: number, y: number, z: number, radius: number) => void) | null = null;
 
   destroy(): void {
     window.clearTimeout(this.reopenTimer);
@@ -131,6 +144,8 @@ export class Session {
     this.peer = null;
     this.conns.clear();
     this.remotes.clear();
+    this.placed.clear();
+    this.echo = null;
     this.role = "solo";
     this.reviving = false;
     this.localId = "";
@@ -348,9 +363,10 @@ export class Session {
         const dx = msg.x - remote.x;
         const dz = msg.z - remote.z;
         const step = Math.hypot(dx, dz);
-        if (step < 8 || remote.seen === 0) {
+        if (!this.placed.has(conn.peer) || step < 18) {
           remote.x = msg.x;
           remote.z = msg.z;
+          this.placed.add(conn.peer);
         }
         remote.y = msg.y;
         remote.yaw = msg.yaw;
@@ -362,6 +378,7 @@ export class Session {
           remote.color = tagColor(remote.folk);
         }
         remote.seen = performance.now();
+        if (msg.shot) this.onShot?.(conn.peer, msg.shot);
       } else if (msg.t === "shot") {
         this.onShot?.(conn.peer, msg.shot);
       } else if (msg.t === "ability") {
@@ -372,18 +389,34 @@ export class Session {
       const remote = this.remotes.get(conn.peer);
       this.remotes.delete(conn.peer);
       this.conns.delete(conn.peer);
+      this.placed.delete(conn.peer);
       if (remote) this.status = `${remote.name} left.`;
       this.onRoster?.();
     });
   }
 
-  sendMove(body: Omit<Extract<ClientMsg, { t: "move" }>, "t">): void {
+  sendMove(body: Omit<Extract<ClientMsg, { t: "move" }>, "t" | "shot">): void {
     const conn = this.conns.get("host");
-    conn?.send({ t: "move", ...body });
+    const shot = this.echo?.shot;
+    if (this.echo) {
+      this.echo.left -= 1;
+      if (this.echo.left <= 0) this.echo = null;
+    }
+    try {
+      conn?.send(shot ? { t: "move", ...body, shot } : { t: "move", ...body });
+    } catch {
+      /* the next move resends the shot while echo is still set */
+    }
   }
 
-  sendShot(shot: ShotPacket): void {
-    this.conns.get("host")?.send({ t: "shot", shot });
+  sendShot(shot: Omit<ShotPacket, "seq"> & { seq?: number }): void {
+    const full: ShotPacket = { ...shot, seq: shot.seq && shot.seq > 0 ? shot.seq : this.shotSeq++ };
+    this.echo = { shot: full, left: 4 };
+    try {
+      this.conns.get("host")?.send({ t: "shot", shot: full });
+    } catch {
+      /* move packets carry the same seq until one lands */
+    }
   }
 
   sendAbility(ability: AbilityPacket): void {
@@ -399,6 +432,28 @@ export class Session {
     for (const conn of this.conns.values()) conn.send(snap);
   }
 
+  broadcastBang(id: string, shot: ShotPacket): void {
+    const msg: HostMsg = { t: "bang", id, shot };
+    for (const conn of this.conns.values()) {
+      try {
+        conn.send(msg);
+      } catch {
+        /* muzzle flash is cosmetic */
+      }
+    }
+  }
+
+  broadcastBoom(x: number, y: number, z: number, radius: number): void {
+    const msg: HostMsg = { t: "boom", x, y, z, radius };
+    for (const conn of this.conns.values()) {
+      try {
+        conn.send(msg);
+      } catch {
+        /* explosion ring is cosmetic */
+      }
+    }
+  }
+
   private onHostPacket(msg: HostMsg): void {
     if (msg.t === "full") {
       this.status = "That room is full (4 players).";
@@ -408,6 +463,14 @@ export class Session {
     if (msg.t === "start") {
       this.status = "Match starting.";
       this.onStart?.(msg.map);
+      return;
+    }
+    if (msg.t === "bang") {
+      this.onBang?.(msg.id, msg.shot);
+      return;
+    }
+    if (msg.t === "boom") {
+      this.onBoom?.(msg.x, msg.y, msg.z, msg.radius);
       return;
     }
     if (msg.t === "snap") this.onSnap?.(msg);

@@ -366,12 +366,19 @@ export function syncEnemy(e: Enemy, camera: THREE.Camera): void {
   e.bar.visible = e.alive;
   e.bar.position.set(e.x, e.y + e.height + 0.32, e.z);
   e.bar.quaternion.copy(camera.quaternion);
-  if (e.netPuppet && (e.state === "chase" || e.state === "breach" || e.state === "enter")) {
+  if (e.netPuppet && !e.alive) {
+    const k = Math.max(0.05, 1 - e.deadTimer * 1.7);
+    e.group.scale.setScalar(k);
+  } else if (e.netPuppet && (e.state === "chase" || e.state === "breach" || e.state === "enter")) {
     const s = Math.sin(performance.now() / 140);
     e.parts.legL.rotation.x = s * 0.7;
     e.parts.legR.rotation.x = -s * 0.7;
     e.parts.armL.rotation.x = -s * 0.5;
     e.parts.armR.rotation.x = s * 0.5;
+  }
+  if (e.netPuppet && e.hitFlash > 0.4) {
+    if (e.parts.body) e.parts.body.rotation.x = 0.28;
+    if (e.parts.head) e.parts.head.rotation.x = 0.6;
   }
   const ratio = THREE.MathUtils.clamp(e.hp / e.maxHp, 0, 1);
   const w = 0.78 * ratio;

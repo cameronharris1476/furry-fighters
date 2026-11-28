@@ -28,7 +28,7 @@ export interface HudState {
   gunName: string;
   guns: { name: string; active: boolean }[];
   boss: { name: string; hp: number; max: number } | null;
-  abilities: { id: AbilityId; owned: boolean; pct: number }[];
+  abilities: { id: AbilityId; owned: boolean; level: number; pct: number }[];
   prompt: string;
   intermission: { seconds: number; wave: number } | null;
   breakLeft: number;
@@ -230,11 +230,14 @@ export class Hud {
     if (pips) {
       pips.innerHTML = s.guns.map((g) => `<i class="${g.active ? "on" : ""}">${esc(g.name)}</i>`).join("");
     }
+    const abilityName: Record<AbilityId, string> = { dash: "DASH", grenade: "NADE", slow: "SLOW", shock: "WAVE" };
     for (const a of s.abilities) {
       const btn = document.getElementById(`ab-${a.id}`);
       if (!btn) continue;
       btn.classList.toggle("locked", !a.owned);
       btn.toggleAttribute("hidden", !a.owned);
+      const label = btn.querySelector<HTMLElement>(".ab-label");
+      if (label) label.textContent = a.level > 1 ? `${abilityName[a.id]} ★${a.level}` : abilityName[a.id];
       const veil = btn.querySelector<HTMLElement>(".veil");
       if (veil) veil.style.height = `${Math.max(0, Math.min(1, a.pct)) * 100}%`;
     }
@@ -275,7 +278,7 @@ export class Hud {
   hit(): void {
     const el = document.getElementById("hitmark");
     el?.classList.add("on");
-    window.setTimeout(() => el?.classList.remove("on"), 80);
+    window.setTimeout(() => el?.classList.remove("on"), 140);
   }
 
   openShop(model: ShopModel): void {
