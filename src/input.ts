@@ -211,6 +211,9 @@ export class Input {
         el.addEventListener("pointercancel", stop);
       }
     };
+    hold("btn-reload", () => {
+      this.edges.reload = true;
+    });
     hold("btn-jump", () => {
       this.edges.jump = true;
     });

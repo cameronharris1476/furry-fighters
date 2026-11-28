@@ -55,16 +55,36 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { dressMap, surfaceMaterial } from "./models";
 import { Hud, type HudState, type ShopModel } from "./ui";
 import { buildGun, type Viewmodel } from "./viewmodel";
+import { createRagdoll, stepRagdoll, type Ragdoll } from "./ragdoll";
 import { FOLK, buildFolk, disposeFolk, folkById, poseFolk, type FolkId, type FolkRig } from "./folk";
 import { clearSave, continueLabel, loadSave, SAVE_VERSION, storeSave, type RunSave } from "./save";
 
 const GRAVITY = 22;
+
+function readStoredVolumes(): { music: number; sfx: number } {
+  const migrated = localStorage.getItem("furry-front-vol50") === "1";
+  const read = (key: string, oldDefault: number) => {
+    const raw = localStorage.getItem(key);
+    if (raw == null || raw === "") return 0.5;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return 0.5;
+    if (!migrated && Math.abs(n - oldDefault) < 0.001) return 0.5;
+    return Math.max(0, Math.min(1, n));
+  };
+  const music = read("furry-front-music", 0.75);
+  const sfx = read("furry-front-sfx", 1);
+  localStorage.setItem("furry-front-vol50", "1");
+  localStorage.setItem("furry-front-music", String(music));
+  localStorage.setItem("furry-front-sfx", String(sfx));
+  return { music, sfx };
+}
 const PLAYER_R = 0.4;
 const WIN_INDEX = 36;
 
 const _aim = new THREE.Vector3();
 const _shot = new THREE.Vector3();
 const _origin = new THREE.Vector3();
+const _muzzle = new THREE.Vector3();
 const _tan = new THREE.Vector3();
 const _bit = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
@@ -220,7 +240,7 @@ export class Game {
   private localRevive = 0;
   private bleeds = new Map<string, number>();
   private revPct = new Map<string, number>();
-  private lastPlayers: { id: string; name: string; color: number; folk: FolkId; x: number; y: number; z: number; yaw: number; down: boolean; hp: number; maxHp: number; bleed: number; revPct: number }[] = [];
+  private lastPlayers: { id: string; name: string; color: number; folk: FolkId; x: number; y: number; z: number; yaw: number; down: boolean; hp: number; maxHp: number; bleed: number; revPct: number; revive?: boolean; kills?: number; earned?: number; downs?: number; revives?: number }[] = [];
   private remoteShotAt = new Map<string, number>();
   private remoteShotSeq = new Map<string, number>();
   private fxShots = 0;
@@ -248,6 +268,19 @@ export class Game {
   private wave = 0;
   private coinsN = 0;
   private kills = 0;
+  private earned = 0;
+  private downs = 0;
+  private revives = 0;
+  private traceFromGun = false;
+  private downCam = 0;
+  private hammerT = 0;
+  private repairing = false;
+  private hammer: THREE.Group | null = null;
+  private reviveHand: THREE.Group | null = null;
+  private slaps: { mesh: THREE.Mesh; from: THREE.Vector3; rest: THREE.Vector3; t: number; dur: number; hit: boolean; x: number; y: number; z: number }[] = [];
+  private dolls: { enemy: Enemy; doll: Ragdoll }[] = [];
+  private readonly bloodGeo = new THREE.CircleGeometry(1, 12);
+  private readonly bloodMat = new THREE.MeshBasicMaterial({ color: 0x8e1424, transparent: true, opacity: 0.82, depthWrite: false });
   private spawnT = 0;
   private countT = 0;
   private interT = 0;
@@ -328,10 +361,9 @@ export class Game {
     const muted = localStorage.getItem("furry-front-mute") === "1";
     this.audio.setMuted(muted);
     this.hud.setMuteLabel(muted);
-    const music = Number(localStorage.getItem("furry-front-music"));
-    const sfx = Number(localStorage.getItem("furry-front-sfx"));
-    this.setMusicVolume(Number.isFinite(music) ? music : 0.75);
-    this.setSfxVolume(Number.isFinite(sfx) ? sfx : 1);
+    const volumes = readStoredVolumes();
+    this.setMusicVolume(volumes.music);
+    this.setSfxVolume(volumes.sfx);
     this.resize();
     const relayout = () => this.resize();
     window.addEventListener("resize", relayout);
@@ -388,6 +420,15 @@ export class Game {
     this.wave = Math.max(0, (opts?.wave ?? 1) - 1);
     this.coinsN = opts?.coins ?? 0;
     this.kills = 0;
+    this.earned = 0;
+    this.downs = 0;
+    this.revives = 0;
+    for (const remote of this.session.remotes.values()) {
+      remote.kills = 0;
+      remote.earned = 0;
+      remote.downs = 0;
+      remote.revives = 0;
+    }
     this.queue = [];
     this.overlay = null;
     this.freeze = false;
@@ -432,14 +473,16 @@ export class Game {
     const settingsOn = document.getElementById("settings")?.classList.contains("on") ?? false;
     const soloPause = this.session.role === "solo" && (this.overlay !== null || settingsOn);
     const paused = soloPause || this.freeze || document.hidden || this.phase === "gameover";
-    if (!paused) this.simulate(dt, edges);
-    else this.positionCamera();
+    if (!paused) {
+      this.simulate(dt, edges);
+      this.stepDolls(dt);
+    } else this.positionCamera();
     for (const e of this.enemies) {
       if (e.netPuppet) {
         e.hitFlash = Math.max(0, e.hitFlash - dt * 4);
         if (!e.alive) e.deadTimer += dt;
       }
-      if (e.skinned) e.skinned.mixer.update(dt);
+      if (e.skinned && !e.limp) e.skinned.mixer.update(dt);
       syncEnemy(e, this.camera);
     }
     if (this.session.role === "client") this.updateFx(dt);
@@ -492,6 +535,7 @@ export class Game {
     const slow = this.player.slowT > 0 || this.guestSlow > 0 ? 0.38 : 1;
     this.guestSlow = Math.max(0, this.guestSlow - dt);
     for (const e of this.enemies) updateEnemy(e, dt * slow, this.worldApi(this.nearestLiving(e.x, e.z)));
+    this.reap();
     this.separate();
     this.updateWorld(dt);
     this.pumpSpawns(dt);
@@ -560,14 +604,24 @@ export class Game {
     this.positionCamera(moving);
     this.kick = Math.max(0, this.kick - dt * 8);
     this.flashT = Math.max(0, this.flashT - dt);
+    if (this.hostDown) this.downCam = Math.min(1, this.downCam + dt * 2.4);
+    else this.downCam = Math.max(0, this.downCam - dt * 1.5);
+    this.hammerT = Math.max(0, this.hammerT - dt);
+    this.poseTools();
     if (this.view) {
+      const gun = computeGun(this.build, this.player.weapon);
+      const frac = this.player.reloadT > 0 ? this.player.reloadT / Math.max(0.01, this.player.reloadDur) : 0;
+      this.view.pose(frac, gun.id === "shotgun");
       const bob = moving ? 1 : 0;
-      this.view.root.position.x = 0.32 + Math.sin(this.time * 8) * 0.012 * bob;
+      const hold = this.view.hold;
+      this.view.root.position.x = hold.x + Math.sin(this.time * 8) * 0.012 * bob;
       const idle = this.reduced ? 0 : Math.sin(this.time * 2.2) * 0.005;
-      this.view.root.position.y = -0.28 + Math.abs(Math.cos(this.time * 8)) * -0.01 * bob - this.kick * 0.02 + (moving ? Math.sin(this.time * 9) * 0.012 : idle);
-      this.view.root.position.z = -0.52 - this.kick * 0.08;
+      this.view.root.position.y = hold.y + Math.abs(Math.cos(this.time * 8)) * -0.01 * bob - this.kick * 0.02 + (moving ? Math.sin(this.time * 9) * 0.012 : idle);
+      this.view.root.position.z = hold.z - this.kick * 0.08;
       this.view.root.rotation.x = this.kick * 0.22;
-      this.view.flash.visible = this.flashT > 0;
+      this.view.flash.visible = this.flashT > 0 && frac <= 0;
+      const reaching = this.reviveHeld && !this.hostDown && !!this.revivePrompt().label;
+      this.view.root.visible = !this.repairing && this.hammerT <= 0 && !reaching;
     }
   }
 
@@ -575,13 +629,67 @@ export class Game {
     const p = this.player;
     const bob = Math.sin(this.time * 9) * (moving ? 0.03 : 0);
     const mag = this.reduced ? 0 : this.shake;
-    this.camera.position.set(p.x + (Math.random() - 0.5) * mag * 0.07, p.y + 1.55 + bob + (Math.random() - 0.5) * mag * 0.05, p.z);
+    this.camera.position.set(p.x + (Math.random() - 0.5) * mag * 0.07, p.y + 1.55 - this.downCam * 0.95 + bob + (Math.random() - 0.5) * mag * 0.05, p.z);
     this.camera.rotation.order = "YXZ";
     this.camera.rotation.y = p.yaw;
-    this.camera.rotation.x = p.pitch - this.hitKick * 0.2;
-    this.camera.rotation.z = Math.sin(this.hurtDir) * this.hitKick * 0.08;
+    this.camera.rotation.x = p.pitch - this.hitKick * 0.2 + this.downCam * 0.35;
+    this.camera.rotation.z = Math.sin(this.hurtDir) * this.hitKick * 0.08 + this.downCam * 0.4;
     this.shake = Math.max(0, this.shake - 0.016 * 2.2);
     this.hitKick = Math.max(0, this.hitKick - 0.016 * 7);
+  }
+
+  private poseTools(): void {
+    this.ensureTools();
+    const reaching = this.reviveHeld && !this.hostDown && !!this.revivePrompt().label;
+    const fixing = this.repairing || this.hammerT > 0;
+    if (this.reviveHand) {
+      this.reviveHand.visible = reaching;
+      if (reaching) {
+        const dip = 0.5 + Math.sin(this.time * 3) * 0.04;
+        this.reviveHand.position.set(0.12, -0.22 - dip * 0.35, -0.42);
+        this.reviveHand.rotation.set(0.9 + dip * 0.4, -0.2, 0.15);
+      }
+    }
+    if (!this.hammer) return;
+    this.hammer.visible = fixing && !reaching;
+    if (!this.hammer.visible) return;
+    const swing = this.hammerT > 0 ? 1 - this.hammerT / 0.42 : 0.35 + Math.sin(this.time * 7) * 0.25;
+    this.hammer.position.set(0.16, -0.02 - swing * 0.34, -0.34 - swing * 0.16);
+    this.hammer.rotation.set(-1.1 + swing * 2.1, 0.2, -0.15);
+  }
+
+  private ensureTools(): void {
+    if (this.hammer && this.reviveHand) return;
+    const skin = new THREE.MeshStandardMaterial({ color: 0xe0a070, roughness: 0.6, metalness: 0 });
+    const wood = new THREE.MeshStandardMaterial({ color: 0x8a5a32, roughness: 0.7, metalness: 0 });
+    const steel = new THREE.MeshStandardMaterial({ color: 0xc5ccd4, roughness: 0.35, metalness: 0.15 });
+    const sleeve = new THREE.MeshStandardMaterial({ color: 0xc4452d, roughness: 0.7, metalness: 0 });
+    const hammer = new THREE.Group();
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.22, 0.07), sleeve);
+    arm.position.set(0, 0.02, 0.06);
+    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.07), skin);
+    hand.position.set(0, -0.1, 0.01);
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.2, 0.03), wood);
+    handle.position.set(0.01, -0.04, -0.08);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.045, 0.04), steel);
+    head.position.set(0.01, 0.07, -0.08);
+    hammer.add(arm, hand, handle, head);
+    hammer.scale.setScalar(0.62);
+    hammer.visible = false;
+    this.camera.add(hammer);
+    this.hammer = hammer;
+    const stim = new THREE.Group();
+    const reach = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.32, 0.08), sleeve);
+    reach.position.set(0, 0.05, 0.05);
+    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.07, 0.1), skin);
+    palm.position.set(0, -0.14, -0.02);
+    const vial = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.12, 8), new THREE.MeshStandardMaterial({ color: 0x7dffb2, roughness: 0.3, metalness: 0 }));
+    vial.position.set(0.04, -0.16, -0.1);
+    vial.rotation.x = 0.6;
+    stim.add(reach, palm, vial);
+    stim.visible = false;
+    this.camera.add(stim);
+    this.reviveHand = stim;
   }
 
   private tryFire(dt: number): void {
@@ -625,7 +733,9 @@ export class Game {
         falloff: gun.falloff,
         head: headshotMul(this.build),
       });
+      this.traceFromGun = true;
       const painted = this.paintShot(ox, oy, oz, _aim.x, _aim.y, _aim.z, gun.pellets, gun.spread, gun.range);
+      this.traceFromGun = false;
       if (painted !== "miss") {
         this.audio.hit();
         if (painted === "head") this.audio.headshot();
@@ -638,12 +748,14 @@ export class Game {
     let landed = false;
     let headed = false;
     const mul = headshotMul(this.build);
+    this.traceFromGun = true;
     for (let i = 0; i < gun.pellets; i++) {
       this.pelletDir(_aim, spread, _shot);
       const shot = this.firePellet(_origin, _shot, gun.damage, gun.range, gun.falloff, mul);
       if (shot !== "miss") landed = true;
       if (shot === "head") headed = true;
     }
+    this.traceFromGun = false;
     if (landed) {
       this.audio.hit();
       if (headed) this.audio.headshot();
@@ -703,12 +815,16 @@ export class Game {
     const hx = ox + dir.x * best;
     const hy = oy + dir.y * best;
     const hz = oz + dir.z * best;
-    this.tracer(ox, oy, oz, hx, hy, hz);
+    const from = this.tracerStart(ox, oy, oz);
+    this.tracer(from.x, from.y, from.z, hx, hy, hz);
     if (!hit) return "miss";
     const mul = head ? Math.max(2.5, headMul) : 1;
     let dmg = damage * mul;
     if (falloff > 0) dmg *= 1 - Math.min(1, best / falloff) * 0.75;
     dmg *= this.shooterAura(this.creditId, ox, oz);
+    hit.knockX = dir.x;
+    hit.knockY = dir.y;
+    hit.knockZ = dir.z;
     this.damageEnemy(hit, dmg, this.creditId);
     this.blood(hx, hy, hz, head);
     this.noteSplat(hx, hy, hz, head, this.creditId || "host");
@@ -747,7 +863,8 @@ export class Game {
         if (pelletHead) head = true;
         this.blood(ox + _shot.x * dist, oy + _shot.y * dist, oz + _shot.z * dist, pelletHead);
       }
-      this.tracer(ox, oy, oz, ox + _shot.x * dist, oy + _shot.y * dist, oz + _shot.z * dist);
+      const from = this.tracerStart(ox, oy, oz);
+      this.tracer(from.x, from.y, from.z, ox + _shot.x * dist, oy + _shot.y * dist, oz + _shot.z * dist);
     }
     if (!touched) return "miss";
     return head ? "head" : "body";
@@ -756,7 +873,7 @@ export class Game {
   private damageEnemy(e: Enemy, dmg: number, credit: string | null = this.creditId): void {
     if (!e.alive || dmg <= 0) return;
     e.hp -= dmg;
-    e.hitFlash = 1;
+    e.hitFlash = e.hp <= 0 ? 0 : 1;
     if (e.hp <= 0) this.killEnemy(e, credit);
   }
 
@@ -766,11 +883,18 @@ export class Game {
     e.hp = 0;
     e.state = "dead";
     e.deadTimer = 0;
-    if (!credit) this.kills += 1;
+    e.hitFlash = 0;
+    this.dropBody(e);
     const payout = Math.max(1, Math.round(e.coins * this.coinMul()));
     const remote = credit ? this.session.remotes.get(credit) : undefined;
-    if (remote) remote.coins += payout;
-    else this.dropCoin(e.x, e.z, payout);
+    if (remote) {
+      remote.kills += 1;
+      remote.earned += payout;
+      remote.coins += payout;
+    } else {
+      this.kills += 1;
+      this.dropCoin(e.x, e.z, payout);
+    }
     this.burst(e.x, e.height * 0.6, e.z, e.boss ? 0xffb703 : 0xfff6e8, e.boss ? 16 : 8);
     this.audio.poof();
     this.checkClear();
@@ -915,6 +1039,7 @@ export class Game {
   }
 
   private updateWorld(dt: number): void {
+    this.tickSlaps(dt);
     const slow = this.player.slowT > 0 || this.guestSlow > 0 ? 0.38 : 1;
     for (const p of this.projs) {
       if (p.dead) continue;
@@ -967,6 +1092,7 @@ export class Game {
         const d = Math.hypot(dx, dz);
         if (d < 1.15) {
           this.coinsN += c.value;
+          this.earned += c.value;
           this.audio.coin();
           c.age = -100;
           continue;
@@ -1148,6 +1274,64 @@ export class Game {
     }
   }
 
+  private dropBody(e: Enemy): void {
+    if (!e.skinned || e.limp) return;
+    const active = this.dolls.filter((row) => row.doll.sim);
+    if (active.length >= 4) active[0].doll.sim = false;
+    const doll = createRagdoll(e.skinned.object, e.knockX ?? Math.sin(e.yaw), e.knockY ?? 0.2, e.knockZ ?? Math.cos(e.yaw));
+    if (!doll) return;
+    e.limp = true;
+    this.dolls.push({ enemy: e, doll });
+    this.stain(e);
+  }
+
+  private stain(e: Enemy): void {
+    const root = e.skinned?.object;
+    if (!root) return;
+    const spots = ["mixamorigSpine", "mixamorigSpine1", "mixamorigHead", "mixamorigSpine", "mixamorigLeftUpLeg", "mixamorigRightArm"];
+    spots.forEach((name, i) => {
+      const bone = root.getObjectByName(name);
+      if (!bone) return;
+      const blot = new THREE.Mesh(this.bloodGeo, this.bloodMat);
+      blot.scale.setScalar(i === 2 ? 0.16 : 0.1 + (i % 3) * 0.03);
+      blot.position.set((i % 2 === 0 ? 0.04 : -0.03), 0.04, 0.06 + (i % 3) * 0.02);
+      blot.rotation.x = 0.4;
+      blot.renderOrder = 2;
+      bone.add(blot);
+    });
+    const pool = new THREE.Mesh(this.bloodGeo, this.bloodMat);
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.set(e.x, 0.03, e.z);
+    pool.scale.setScalar(0.18);
+    pool.renderOrder = 1;
+    this.scene.add(pool);
+    e.pool = pool;
+  }
+
+  private stepDolls(dt: number): void {
+    for (const row of this.dolls) {
+      if (row.doll.sim) stepRagdoll(row.doll, dt);
+      const pool = row.enemy.pool;
+      if (pool) {
+        const next = Math.min(1.15, pool.scale.x + dt * 0.42);
+        pool.scale.setScalar(next);
+        pool.position.set(row.enemy.x, 0.03, row.enemy.z);
+      }
+    }
+  }
+
+  private reap(): void {
+    const gone = this.enemies.filter((e) => e.remove);
+    if (!gone.length) return;
+    const dead = new Set(gone);
+    this.dolls = this.dolls.filter((row) => !dead.has(row.enemy));
+    for (const e of gone) {
+      e.pool?.removeFromParent();
+      disposeEnemy(e);
+    }
+    this.enemies = this.enemies.filter((e) => !e.remove);
+  }
+
   private blood(x: number, y: number, z: number, head: boolean): void {
     this.bloodSeen += 1;
     this.burst(x, y, z, head ? 0xff2438 : 0x8e1424, head ? 11 : 5);
@@ -1274,9 +1458,13 @@ export class Game {
     const amount = Math.round((100 + 25 * Math.max(1, this.wave)) * this.coinMul());
     this.waveBonus = { wave: this.wave, amount };
     this.coinsN += amount;
+    this.earned += amount;
     this.hud.toast(`+${amount} Wave Bonus`);
     this.audio.coin();
-    for (const remote of this.session.remotes.values()) remote.coins += amount;
+    for (const remote of this.session.remotes.values()) {
+      remote.coins += amount;
+      remote.earned += amount;
+    }
   }
 
   private hurtBody(id: string, amount: number, kx = 0, kz = 0): void {
@@ -1301,6 +1489,7 @@ export class Game {
       this.player.hp = 0;
       if (this.session.role === "host" && this.session.remotes.size > 0) {
         this.hostDown = true;
+        this.downs += 1;
         this.noteDown("host");
       } else if (this.session.role !== "client") {
         this.gameOver();
@@ -1424,9 +1613,46 @@ export class Game {
       coins: this.coinsN,
       afford,
       owned: lines,
-      loadout: lines.filter((l) => l.includes("dmg") || l.startsWith("Max") || l.startsWith("Sidearm") || l.startsWith("Spray") || l.startsWith("Scatter") || l.startsWith("Marksman") || l.includes("level")),
+      loadout: lines.filter((l) => l.includes("dmg") || l.startsWith("Max") || l.startsWith("Pistol") || l.startsWith("SMG") || l.startsWith("Shotgun") || l.startsWith("Assault Rifle") || l.includes("level")),
       canSkip: false,
     };
+  }
+
+  private scoreRows(): { name: string; kills: number; coins: number; downs: number; revives: number; you: boolean }[] {
+    if (this.session.role === "client" && this.lastPlayers.length) {
+      return this.lastPlayers.slice(0, 6).map((p) => ({
+        name: p.id === this.session.localId ? "You" : p.name,
+        kills: p.kills ?? 0,
+        coins: p.earned ?? 0,
+        downs: p.downs ?? 0,
+        revives: p.revives ?? 0,
+        you: p.id === this.session.localId,
+      }));
+    }
+    const rows = [
+      {
+        name: this.session.role === "solo" ? "You" : this.session.name,
+        kills: this.kills,
+        coins: this.earned,
+        downs: this.downs,
+        revives: this.revives,
+        you: true,
+      },
+    ];
+    if (this.session.role === "host") {
+      for (const remote of this.session.remotes.values()) {
+        if (rows.length >= 6) break;
+        rows.push({
+          name: remote.name,
+          kills: remote.kills,
+          coins: remote.earned,
+          downs: remote.downs,
+          revives: remote.revives,
+          you: false,
+        });
+      }
+    }
+    return rows;
   }
 
   private hudState(): HudState {
@@ -1465,6 +1691,7 @@ export class Game {
       mates: this.mateLine(),
       intermission: null,
       slow: this.player.slowT > 0,
+      score: { wave: Math.max(1, this.wave), rows: this.scoreRows() },
     };
   }
 
@@ -1509,7 +1736,7 @@ export class Game {
       this.camera.remove(this.view.root);
       this.view.dispose();
     }
-    this.view = buildGun(id, this.folkId);
+    this.view = buildGun(id);
     this.camera.add(this.view.root);
     this.player.weapon = id;
     this.player.reloadT = 0;
@@ -1609,6 +1836,11 @@ export class Game {
     }
   }
 
+  private tracerStart(ox: number, oy: number, oz: number): THREE.Vector3 {
+    if (this.traceFromGun && this.view) return this.view.flash.getWorldPosition(_muzzle);
+    return _muzzle.set(ox, oy, oz);
+  }
+
   private tracer(x1: number, y1: number, z1: number, x2: number, y2: number, z2: number): void {
     const slot = this.tracers.find((t) => t.life <= 0) ?? this.tracers[0];
     const pos = slot.line.geometry.attributes.position as THREE.BufferAttribute;
@@ -1672,7 +1904,11 @@ export class Game {
   }
 
   private clearWorld(): void {
-    for (const e of this.enemies) disposeEnemy(e);
+    for (const e of this.enemies) {
+      e.pool?.removeFromParent();
+      disposeEnemy(e);
+    }
+    this.dolls = [];
     for (const rig of this.menuFolk) disposeFolk(rig);
     this.enemies = [];
     this.menuFolk = [];
@@ -1712,7 +1948,11 @@ export class Game {
   }
 
   private clearMobs(): void {
-    for (const e of this.enemies) disposeEnemy(e);
+    for (const e of this.enemies) {
+      e.pool?.removeFromParent();
+      disposeEnemy(e);
+    }
+    this.dolls = [];
     this.enemies = [];
   }
 
@@ -1756,13 +1996,13 @@ export class Game {
   }
 
   setMusicVolume(v: number): void {
-    const next = THREE.MathUtils.clamp(Number.isFinite(v) ? v : 0.75, 0, 1);
+    const next = THREE.MathUtils.clamp(Number.isFinite(v) ? v : 0.5, 0, 1);
     this.audio.setMusicVolume(next);
     this.hud.setMusicVolume(next);
   }
 
   setSfxVolume(v: number): void {
-    const next = THREE.MathUtils.clamp(Number.isFinite(v) ? v : 1, 0, 1);
+    const next = THREE.MathUtils.clamp(Number.isFinite(v) ? v : 0.5, 0, 1);
     this.audio.setSfxVolume(next);
     this.hud.setSfxVolume(next);
   }
@@ -1770,7 +2010,7 @@ export class Game {
   private audioVolume(which: "music" | "sfx"): number {
     const el = document.getElementById(which === "music" ? "music-vol" : "sfx-vol") as HTMLInputElement | null;
     const n = Number(el?.value);
-    return Number.isFinite(n) ? n : which === "music" ? 0.75 : 1;
+    return Number.isFinite(n) ? n : 0.5;
   }
 
   saveRun(): void {
@@ -1808,6 +2048,7 @@ export class Game {
         muted: this.audio.muted,
         music: this.audioVolume("music"),
         sfx: this.audioVolume("sfx"),
+        vol50: true,
       },
       savedAt: Date.now(),
     };
@@ -1906,20 +2147,26 @@ export class Game {
   private updateRepair(dt: number): void {
     const holding = this.repairArmed || this.input.repairHeld;
     if (!holding || !this.map || this.session.role === "client") {
-      if (!holding) this.repairT = 0;
+      if (!holding) {
+        this.repairT = 0;
+        this.repairing = false;
+      }
       return;
     }
     const gate = this.nearestRepairable();
     if (!gate) {
       this.repairArmed = false;
       this.repairT = 0;
+      this.repairing = false;
       return;
     }
+    this.repairing = true;
     this.repairT += dt;
     if (this.repairT >= 0.48) {
       this.repairT = 0;
       gate.boards = Math.min(gate.maxBoards, gate.boards + 1);
       this.coinsN += 10;
+      this.earned += 10;
       this.audio.coin();
       this.refreshBoards(gate);
       this.rebuildNav();
@@ -2056,6 +2303,8 @@ export class Game {
       mesh.position.set(def.x, 0.42 + i * 0.36, def.z);
       mesh.rotation.y = tilt;
       mesh.rotation.z = (i % 2 === 0 ? 0.02 : -0.02);
+      mesh.userData.home = mesh.position.clone();
+      mesh.userData.homeRot = mesh.rotation.clone();
       group.add(mesh);
       planks.push(mesh);
     }
@@ -2070,7 +2319,49 @@ export class Game {
 
   private refreshBoards(w: LiveWindow): void {
     w.planks.forEach((mesh, i) => {
-      mesh.visible = i < w.boards;
+      const show = i < w.boards;
+      const home = mesh.userData.home as THREE.Vector3 | undefined;
+      if (show && !mesh.visible && home) this.beginSlap(mesh, w);
+      if (!show && home) {
+        mesh.position.copy(home);
+        mesh.rotation.copy(mesh.userData.homeRot as THREE.Euler);
+        this.slaps = this.slaps.filter((slap) => slap.mesh !== mesh);
+      }
+      mesh.visible = show;
+    });
+  }
+
+  private beginSlap(mesh: THREE.Mesh, w: LiveWindow): void {
+    const rest = (mesh.userData.home as THREE.Vector3).clone();
+    const ox = w.inX - w.x;
+    const oz = w.inZ - w.z;
+    const len = Math.hypot(ox, oz) || 1;
+    const from = new THREE.Vector3(rest.x + (ox / len) * 1.35, rest.y + 0.95, rest.z + (oz / len) * 1.35);
+    mesh.position.copy(from);
+    mesh.rotation.x = 0.8;
+    this.slaps.push({ mesh, from, rest, t: 0, dur: 0.34, hit: false, x: rest.x, y: rest.y, z: rest.z });
+  }
+
+  private tickSlaps(dt: number): void {
+    this.slaps = this.slaps.filter((slap) => {
+      slap.t += dt;
+      const u = Math.min(1, slap.t / slap.dur);
+      const fly = u < 0.68 ? (u / 0.68) ** 2 * 1.14 : 1.14 - Math.min(1, (u - 0.68) / 0.18) * 0.14;
+      slap.mesh.position.lerpVectors(slap.from, slap.rest, Math.min(1.14, Math.max(0, fly)));
+      const homeRot = slap.mesh.userData.homeRot as THREE.Euler;
+      slap.mesh.rotation.x = homeRot.x * Math.min(1, u) + (1 - Math.min(1, u)) * 0.8;
+      if (u > 0.68 && !slap.hit) {
+        slap.hit = true;
+        slap.mesh.position.copy(slap.rest);
+        slap.mesh.rotation.copy(homeRot);
+        this.burst(slap.x, slap.y, slap.z, 0xd7c4a2, 10);
+        this.audio.whack();
+        if (Math.hypot(this.player.x - slap.x, this.player.z - slap.z) < 6) {
+          this.shake = Math.min(1, this.shake + 0.32);
+          this.hammerT = 0.42;
+        }
+      }
+      return u < 1;
     });
   }
 
@@ -2211,6 +2502,7 @@ export class Game {
     if (remote.hp <= 0) {
       remote.hp = 0;
       remote.down = true;
+      remote.downs += 1;
       this.noteDown(id);
     }
   }
@@ -2223,8 +2515,13 @@ export class Game {
     if (this.phase === "playing" || this.phase === "countdown") {
       if (edges.dash) this.useAbility("dash");
       if (edges.ability) this.guestAbility(edges.ability);
+      if (edges.reload) {
+        const gun = computeGun(this.build, this.player.weapon);
+        if ((this.player.mags[gun.id] ?? 0) < gun.mag) this.startReload(gun);
+      }
       this.updatePlayer(dt, edges);
       if (!this.hostDown) this.tryFire(dt);
+      this.tickSlaps(dt);
     }
   }
 
@@ -2284,8 +2581,8 @@ export class Game {
   }
 
   private sessionTick(dt: number): void {
-    if (this.session.role === "client") this.syncCrew(this.lastPlayers.filter((p) => p.id !== this.session.localId));
-    else this.syncCrew([...this.session.remotes.values()]);
+    if (this.session.role === "client") this.syncCrew(this.lastPlayers.filter((p) => p.id !== this.session.localId), dt);
+    else this.syncCrew([...this.session.remotes.values()], dt);
     if (this.phase === "playing" || this.phase === "countdown") this.tickLocalRevive(dt);
     if (this.session.role === "host") {
       this.repairRemotes(dt);
@@ -2333,6 +2630,10 @@ export class Game {
         revive: this.reviveHeld,
         seen: 0,
         coins: 0,
+        kills: this.kills,
+        earned: this.earned,
+        downs: this.downs,
+        revives: this.revives,
         bleed: this.hostDown ? (this.bleeds.get("host") ?? 30) : 0,
         revPct: this.revPct.get("host") ?? 0,
         coopRank: this.coopTuple(),
@@ -2426,7 +2727,7 @@ export class Game {
       if (splat.by === meId) continue;
       this.blood(splat.x, splat.y, splat.z, splat.head);
     }
-    this.syncCrew(snap.players.filter((p) => p.id !== this.session.localId));
+    this.syncCrew(snap.players.filter((p) => p.id !== this.session.localId), 0.016);
     if (snap.over && this.phase !== "gameover") this.gameOver();
   }
 
@@ -2459,6 +2760,7 @@ export class Game {
       if (!enemy.alive) enemy.state = "dead";
       if (wasAlive && enemy.hp < prevHp - 0.4) enemy.hitFlash = 1;
       if (wasAlive && !enemy.alive) {
+        this.dropBody(enemy);
         this.burst(enemy.x, enemy.height * 0.6, enemy.z, enemy.boss ? 0xffb703 : 0xfff6e8, enemy.boss ? 16 : 8);
         this.audio.poof();
       }
@@ -2667,10 +2969,15 @@ export class Game {
       remote.bleed = 0;
       remote.revPct = 0;
     }
+    if (holder === "host") this.revives += 1;
+    else {
+      const healer = this.session.remotes.get(holder);
+      if (healer) healer.revives += 1;
+    }
     this.audio.wave();
   }
 
-  private syncCrew(list: { id: string; name: string; folk?: string; x: number; y: number; z: number; yaw: number; down: boolean }[]): void {
+  private syncCrew(list: { id: string; name: string; folk?: string; x: number; y: number; z: number; yaw: number; down: boolean; revive?: boolean }[], dt: number): void {
     const seen = new Set<string>();
     for (const p of list) {
       if (p.id === "host" && this.session.role === "host") continue;
@@ -2693,14 +3000,23 @@ export class Game {
       if (Math.hypot(dx, dz) > 0.02) rig.group.userData.movingUntil = this.time + 0.2;
       rig.group.userData.px = p.x;
       rig.group.userData.pz = p.z;
-      rig.group.position.set(p.x, p.down ? 0.35 : 0, p.z);
+      const wasDown = !!rig.group.userData.wasDown;
+      let rise = Number(rig.group.userData.rise ?? 0);
+      if (p.down) rise = 0;
+      else if (wasDown) rise = 0.7;
+      else rise = Math.max(0, rise - dt);
+      rig.group.userData.wasDown = p.down;
+      rig.group.userData.rise = rise;
+      const lie = p.down ? 1 : rise / 0.7;
+      rig.group.position.set(p.x, lie * 0.35, p.z);
       rig.group.rotation.y = p.yaw;
-      rig.group.rotation.z = p.down ? Math.PI / 2 : 0;
+      rig.group.rotation.z = lie * (Math.PI / 2);
       poseFolk(rig, this.time, {
-        moving: this.time < Number(rig.group.userData.movingUntil ?? 0),
+        moving: this.time < Number(rig.group.userData.movingUntil ?? 0) && !p.down && !p.revive,
         airborne: p.y > 0.35 && !p.down,
         down: p.down,
-        firing: !p.down && this.time < Number(rig.group.userData.fireUntil ?? 0),
+        firing: !p.down && !p.revive && this.time < Number(rig.group.userData.fireUntil ?? 0),
+        reviving: !!p.revive && !p.down,
       });
     }
     for (const [id, rig] of this.crew) {
@@ -3095,6 +3411,36 @@ export class Game {
       rip: (id: number) => game.ripBoard(id),
       holdRepair: (on: boolean) => {
         game.input.repairHeld = on;
+      },
+      holdRevive: (on: boolean) => game.setReviveHeld(on),
+      plantMate: () => {
+        const id = "mate";
+        game.session.remotes.set(id, {
+          id,
+          name: "Cam",
+          color: 0x7dff6a,
+          folk: "rusty",
+          x: game.player.x + 0.35,
+          y: 0,
+          z: game.player.z + 1.15,
+          yaw: Math.PI,
+          pitch: 0,
+          hp: 0,
+          maxHp: 100,
+          down: true,
+          repair: false,
+          revive: false,
+          seen: performance.now(),
+          coins: 0,
+          kills: 3,
+          earned: 80,
+          downs: 1,
+          revives: 1,
+          bleed: 22,
+          revPct: 0.4,
+          coopRank: [0, 0, 0, 0, 0],
+        });
+        game.noteDown(id);
       },
       unstick: () => {
         game.pushOutOfBarricades();

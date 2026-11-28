@@ -13,6 +13,7 @@ export interface RunSettings {
   music: number;
   sfx: number;
   fire: number;
+  vol50?: boolean;
 }
 
 export interface RunSave {
@@ -116,8 +117,9 @@ function normalize(row: Partial<RunSave>): RunSave | null {
       aim: clamp(row.settings?.aim, 0.3, 1.8, 0.65),
       look: clamp(row.settings?.look, 0.35, 2.4, 1),
       muted: !!row.settings?.muted,
-      music: clamp(row.settings?.music, 0, 1, 0.75),
-      sfx: clamp(row.settings?.sfx, 0, 1, 1),
+      music: savedVolume(row.settings?.music, 0.75, !!row.settings?.vol50),
+      sfx: savedVolume(row.settings?.sfx, 1, !!row.settings?.vol50),
+      vol50: true,
       fire: clamp(row.settings?.fire, 0.35, 2.2, Number.isFinite(Number(row.settings?.aim)) ? (Number(row.settings?.aim) / 0.65) * 0.9 : 0.9),
     },
     difficulty: row.difficulty === "easy" || row.difficulty === "hard" || row.difficulty === "nightmare" ? row.difficulty : "normal",
@@ -156,6 +158,15 @@ function mergeBuild(raw: Partial<BuildState> | undefined): BuildState {
   base.head = Math.max(0, Number(raw.head) || 0);
   base.headRank = Math.max(0, Math.round(Number(raw.headRank) || 0));
   return base;
+}
+
+function savedVolume(value: unknown, oldDefault: number, migrated: boolean): number {
+  if (value == null || value === "") return 0.5;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 0.5;
+  const clamped = Math.max(0, Math.min(1, n));
+  if (!migrated && Math.abs(clamped - oldDefault) < 0.001) return 0.5;
+  return clamped;
 }
 
 function clamp(v: number | undefined, min: number, max: number, fallback: number): number {

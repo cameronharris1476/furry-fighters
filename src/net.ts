@@ -51,6 +51,10 @@ export interface RemoteState {
   revive: boolean;
   seen: number;
   coins: number;
+  kills: number;
+  earned: number;
+  downs: number;
+  revives: number;
   bleed: number;
   revPct: number;
   coopRank: number[];
@@ -371,6 +375,10 @@ export class Session {
           revive: false,
           seen: performance.now(),
           coins: 0,
+          kills: 0,
+          earned: 0,
+          downs: 0,
+          revives: 0,
           bleed: 0,
           revPct: 0,
           coopRank: [0, 0, 0, 0, 0],

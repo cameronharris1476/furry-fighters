@@ -7,8 +7,8 @@ export class AudioBus {
   private musicGain: GainNode | null = null;
   private noise: AudioBuffer | null = null;
   muted = false;
-  private sfxVol = 1;
-  private musicVol = 0.75;
+  private sfxVol = 0.5;
+  private musicVol = 0.5;
   private scene: "menu" | "fight" | "off" = "off";
   private unlocked = false;
   private menuAudio: HTMLAudioElement | null = null;
@@ -212,6 +212,12 @@ export class AudioBus {
   reload(): void {
     this.tone(180, 0.04, "square", 0.04);
     setTimeout(() => this.tone(260, 0.05, "square", 0.04), 90);
+  }
+
+  whack(): void {
+    this.burst(0.08, 0.4, 280);
+    this.tone(90, 0.09, "triangle", 0.16, 50);
+    this.tone(420, 0.04, "square", 0.05, 180);
   }
 
   wave(): void {

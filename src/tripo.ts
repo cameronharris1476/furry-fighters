@@ -200,6 +200,8 @@ function dress(root: THREE.Object3D, kind: EnemyKind): void {
   const right = new THREE.Mesh(new THREE.SphereGeometry(0.02, 10, 8), eye);
   left.position.set(0.055, 0.075, 0.032);
   right.position.set(0.055, 0.075, -0.032);
+  left.userData.eye = true;
+  right.userData.eye = true;
   head.add(left, right);
 }
 

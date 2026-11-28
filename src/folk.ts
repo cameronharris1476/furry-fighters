@@ -172,8 +172,17 @@ export function buildFolk(id: FolkId, name?: string): FolkRig {
   return { group, bob, hipL, hipR, armL, armR, head, torso, muzzle, folk: id };
 }
 
-export function poseFolk(rig: FolkRig, time: number, opts: { moving: boolean; airborne: boolean; down: boolean; firing?: boolean }): void {
-  rig.muzzle.visible = !!opts.firing && !opts.down;
+export function poseFolk(rig: FolkRig, time: number, opts: { moving: boolean; airborne: boolean; down: boolean; firing?: boolean; reviving?: boolean }): void {
+  rig.muzzle.visible = !!opts.firing && !opts.down && !opts.reviving;
+  if (opts.reviving) {
+    rig.bob.rotation.x = 1.15;
+    rig.bob.position.y = -0.55;
+    rig.armL.rotation.x = 1.15;
+    rig.armR.rotation.x = 1.25;
+    rig.armL.rotation.z = 0.3;
+    rig.armR.rotation.z = -0.3;
+    return;
+  }
   const mixer = rig.torso.userData.mixer as THREE.AnimationMixer | undefined;
   const actions = rig.torso.userData.actions as Record<string, THREE.AnimationAction> | undefined;
   if (mixer && actions) {

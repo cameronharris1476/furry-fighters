@@ -74,7 +74,7 @@ assert.equal(build.guns.smg.rank, 2);
 assert.ok(ranked.damage > before.damage);
 assert.ok(ranked.rpm > before.rpm);
 assert.ok(ranked.mag > before.mag);
-assert.equal(ranked.name, "Spray ★2");
+assert.equal(ranked.name, "SMG ★2");
 applyReward(build, rewardById("unlock-dash")!);
 assert.equal(build.abilities.dash, 1);
 const dash1 = abilityCooldown(build, "dash");

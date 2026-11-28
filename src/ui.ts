@@ -41,6 +41,7 @@ export interface HudState {
   difficulty: string;
   mates: string;
   slow: boolean;
+  score: { wave: number; rows: { name: string; kills: number; coins: number; downs: number; revives: number; you: boolean }[] };
 }
 
 export interface HudHooks {
@@ -148,7 +149,7 @@ export class Hud {
       const panel = document.getElementById("scoreboard");
       if (!panel) return;
       panel.hidden = !panel.hidden;
-      this.tallyWave = -1;
+      this.scoreKey = "";
     });
     document.getElementById("btn-chat")?.addEventListener("click", () => this.hooks.onChatToggle());
     document.getElementById("chat-form")?.addEventListener("submit", (e) => {
@@ -275,14 +276,14 @@ export class Hud {
     const sens = document.getElementById("music-vol") as HTMLInputElement | null;
     if (sens) sens.value = String(v);
     const read = document.getElementById("music-value");
-    if (read) read.textContent = (Number.isFinite(v) ? v : 0.75).toFixed(2);
+    if (read) read.textContent = (Number.isFinite(v) ? v : 0.5).toFixed(2);
   }
 
   setSfxVolume(v: number): void {
     const sens = document.getElementById("sfx-vol") as HTMLInputElement | null;
     if (sens) sens.value = String(v);
     const read = document.getElementById("sfx-value");
-    if (read) read.textContent = (Number.isFinite(v) ? v : 1).toFixed(2);
+    if (read) read.textContent = (Number.isFinite(v) ? v : 0.5).toFixed(2);
   }
 
   setMuteLabel(muted: boolean): void {
@@ -381,7 +382,7 @@ export class Hud {
       bleed.hidden = !s.bleedText;
       bleed.textContent = s.bleedText;
     }
-    this.drawTally(s.wave);
+    this.paintScore(s.score);
     document.getElementById("slowtint")?.classList.toggle("on", s.slow);
     const pips = document.getElementById("gun-pips");
     if (pips) {
@@ -604,7 +605,8 @@ export class Hud {
   }
 
   syncTally(wave: number): void {
-    this.drawTally(wave);
+    const waveEl = document.getElementById("score-wave");
+    if (waveEl) waveEl.textContent = `Wave ${wave}`;
   }
 
   layout(): void {
@@ -630,42 +632,27 @@ export class Hud {
     hud.style.padding = `${edge("top")}px ${edge("right")}px ${edge("bottom")}px ${edge("left")}px`;
   }
 
-  private tallyWave = -1;
+  private scoreKey = "";
 
-  private drawTally(wave: number): void {
-    if (wave === this.tallyWave) return;
-    this.tallyWave = wave;
-    const canvas = document.getElementById("tally") as HTMLCanvasElement | null;
-    if (!canvas) return;
-    const g = canvas.getContext("2d");
-    if (!g) return;
-    g.clearRect(0, 0, canvas.width, canvas.height);
-    g.strokeStyle = "#f4efe4";
-    g.fillStyle = "#f4efe4";
-    g.lineWidth = 3;
-    g.lineCap = "round";
-    if (wave > 10) {
-      g.font = "700 44px sans-serif";
-      g.fillText(String(wave), 8, 52);
+  private paintScore(score: HudState["score"]): void {
+    const panel = document.getElementById("scoreboard");
+    if (!panel || panel.hidden) {
+      this.scoreKey = "";
       return;
     }
-    let x = 12;
-    for (let i = 0; i < wave; i++) {
-      const slot = i % 5;
-      if (slot === 4) {
-        g.beginPath();
-        g.moveTo(x - 40, 12);
-        g.lineTo(x + 2, 58);
-        g.stroke();
-        x += 18;
-      } else {
-        g.beginPath();
-        g.moveTo(x, 10);
-        g.lineTo(x + 3, 58);
-        g.stroke();
-        x += 12;
-      }
-    }
+    const key = `${score.wave}|${score.rows.map((row) => `${row.name}:${row.kills}:${row.coins}:${row.downs}:${row.revives}`).join(";")}`;
+    if (key === this.scoreKey) return;
+    this.scoreKey = key;
+    const waveEl = document.getElementById("score-wave");
+    if (waveEl) waveEl.textContent = `Wave ${score.wave}`;
+    const body = document.querySelector("#score-table tbody");
+    if (!body) return;
+    body.innerHTML = score.rows
+      .map(
+        (row) =>
+          `<tr class="${row.you ? "you" : ""}"><td>${esc(row.name)}</td><td>${row.kills}</td><td>${row.coins}</td><td>${row.downs}</td><td>${row.revives}</td></tr>`,
+      )
+      .join("");
   }
 
   private text(id: string, value: string): void {

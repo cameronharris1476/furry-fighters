@@ -356,12 +356,11 @@ button { touch-action: manipulation; }
   pointer-events: none;
 }
 #scoreboard[hidden] { display: none; }
-#tally {
-  display: block;
-  width: 150px;
-  height: 56px;
-  pointer-events: none;
-}
+#score-wave { margin: 0 0 4px; font-size: 12px; font-weight: 900; letter-spacing: 0.08em; }
+#score-table { border-collapse: collapse; font-size: 11px; }
+#score-table th, #score-table td { padding: 2px 6px; text-align: right; }
+#score-table th:first-child, #score-table td:first-child { text-align: left; }
+#score-table tr.you td { color: var(--amber); }
 #btn-score {
   pointer-events: auto;
   border: 0;
@@ -479,8 +478,8 @@ button#revive:not([hidden]) { display: inline-flex; }
   position: absolute;
   left: 50%;
   top: 46%;
-  width: 16px;
-  height: 16px;
+  width: 11px;
+  height: 11px;
   transform: translate(-50%, -50%);
 }
 #cross::before, #cross::after {
@@ -489,8 +488,8 @@ button#revive:not([hidden]) { display: inline-flex; }
   background: #fff;
   box-shadow: 0 0 0 1px #000;
 }
-#cross::before { left: 7px; top: 0; width: 2px; height: 16px; }
-#cross::after { top: 7px; left: 0; height: 2px; width: 16px; }
+#cross::before { left: 4.5px; top: 0; width: 2px; height: 11px; }
+#cross::after { top: 4.5px; left: 0; height: 2px; width: 11px; }
 #banner {
   position: absolute;
   top: 22%;
@@ -555,9 +554,10 @@ button#revive:not([hidden]) { display: inline-flex; }
 #intermission.on { display: flex; flex-direction: column; gap: 4px; align-items: center; }
 #intermission button { pointer-events: auto; background: var(--lime); color: #142006; border: 0; border-radius: 999px; font-weight: 800; padding: 6px 10px; }
 
-#stick, #cluster, #btn-fire { display: none; }
+#stick, #cluster, #btn-fire, #btn-reload { display: none; }
 body.touch-ui #cluster,
-body.touch-ui #btn-fire { display: block; }
+body.touch-ui #btn-fire,
+body.touch-ui #btn-reload { display: block; }
 #stick {
   display: none;
   position: fixed;
@@ -582,6 +582,23 @@ body.touch-ui #btn-fire { display: block; }
   border-radius: 50%;
   background: var(--amber);
   box-shadow: 0 3px #8a6230;
+}
+#btn-reload {
+  position: absolute;
+  right: 126px;
+  bottom: 188px;
+  width: 58px;
+  height: 36px;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(255, 243, 223, 0.9);
+  color: #1a1020;
+  font-weight: 900;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  z-index: 7;
+  pointer-events: auto;
+  touch-action: manipulation;
 }
 #btn-fire {
   position: absolute;

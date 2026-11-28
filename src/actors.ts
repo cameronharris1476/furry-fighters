@@ -108,6 +108,11 @@ export interface Enemy {
   skinned?: SkinnedEnemy;
   clip?: string;
   headFrac?: number;
+  limp?: boolean;
+  knockX?: number;
+  knockY?: number;
+  knockZ?: number;
+  pool?: THREE.Mesh;
 }
 
 export interface SimWorld {
@@ -385,7 +390,7 @@ export function syncEnemy(e: Enemy, camera: THREE.Camera): void {
   e.group.rotation.order = "YXZ";
   e.group.rotation.y = e.yaw;
   e.group.rotation.z = 0;
-  e.group.rotation.x = e.state === "dead" ? Math.min(1.35, e.deadTimer * 2.1) : 0;
+  e.group.rotation.x = e.state === "dead" && !e.limp ? Math.min(1.35, e.deadTimer * 2.1) : 0;
   e.bar.visible = e.alive;
   e.bar.position.set(e.x, e.y + e.height + 0.32, e.z);
   e.bar.quaternion.copy(camera.quaternion);
@@ -409,24 +414,28 @@ export function syncEnemy(e: Enemy, camera: THREE.Camera): void {
   e.barFg.position.x = -0.39 + w / 2;
   const hue = ratio * 0.33;
   e.barMat.color.setHSL(hue, 0.85, 0.48);
-  const flash = e.hitFlash > 0;
+  const flash = e.alive && e.hitFlash > 0;
   const wind = e.state === "windup" || e.state === "pound" || e.state === "chargeWindup" || e.state === "screech";
   const paint = (mat: THREE.MeshStandardMaterial) => {
+    if (mat.userData.baseEm === undefined) {
+      mat.userData.baseEm = mat.emissive.getHex();
+      mat.userData.baseEmI = mat.emissiveIntensity;
+    }
     if (flash) {
-      mat.emissive.setHex(0xffffff);
-      mat.emissiveIntensity = e.hitFlash;
-    } else if (wind) {
+      mat.emissive.setHex(0xffd0c4);
+      mat.emissiveIntensity = Math.min(0.45, e.hitFlash);
+    } else if (wind && e.alive) {
       mat.emissive.setHex(0xff4a1a);
       mat.emissiveIntensity = 0.35;
     } else {
-      mat.emissive.setHex(0x000000);
-      mat.emissiveIntensity = 0;
+      mat.emissive.setHex(mat.userData.baseEm as number);
+      mat.emissiveIntensity = (mat.userData.baseEmI as number) || 0;
     }
   };
   if (e.skinned) {
     e.skinned.object.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
-      if (!mesh.isMesh) return;
+      if (!mesh.isMesh || mesh.userData.eye) return;
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const mat of mats) {
         if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) paint(mat as THREE.MeshStandardMaterial);
@@ -632,9 +641,10 @@ function separatePlayer(e: Enemy, w: SimWorld): void {
 
 export function updateEnemy(e: Enemy, dt: number, w: SimWorld): void {
   if (e.state === "dead") {
+    e.hitFlash = 0;
     e.deadTimer += dt;
-    if (driveSkinned(e, dt, false)) {
-      if (e.deadTimer > 1.05) e.remove = true;
+    if (e.limp || driveSkinned(e, dt, false)) {
+      if (e.deadTimer > (e.skinned ? 12 : 1.05)) e.remove = true;
       return;
     }
     const k = Math.max(0.01, 1 - e.deadTimer * 1.7);

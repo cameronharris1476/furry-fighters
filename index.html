@@ -36,7 +36,7 @@
         </div>
         <ul class="how">
           <li>Left thumb moves. Drag the right side to look. Hold FIRE to shoot, and drag it to aim.</li>
-          <li>Jump, gun, and shop sit beside FIRE. An empty gun reloads itself.</li>
+          <li>Jump, gun, and shop sit beside FIRE. RELOAD is next to FIRE, and an empty gun still reloads itself.</li>
           <li>Desktop: click to shoot, mouse to look, WASD, R, Space, B shop.</li>
         </ul>
         <button id="btn-continue" type="button" hidden>Continue</button>
@@ -92,7 +92,7 @@
         <span id="wave-label">W1</span>
         <span id="left-label">0 left</span>
         <span class="coin-pill"><i></i><b id="coin-label">0</b></span>
-        <span id="gun-label">Sidearm</span>
+        <span id="gun-label">Pistol</span>
         <span id="ammo-label">12</span>
         <button id="btn-chat" type="button" hidden>CHAT <b id="chat-badge" hidden></b></button>
         <button id="btn-score" type="button" aria-label="Scoreboard">SCORE</button>
@@ -100,7 +100,11 @@
       </header>
       <div id="gun-pips"></div>
       <div id="scoreboard" hidden>
-        <canvas id="tally" width="180" height="68"></canvas>
+        <p id="score-wave">Wave 1</p>
+        <table id="score-table">
+          <thead><tr><th>Player</th><th>Kills</th><th>Gold</th><th>Down</th><th>Rev</th></tr></thead>
+          <tbody></tbody>
+        </table>
       </div>
       <div id="safe-probe" aria-hidden="true"></div>
       <div id="next-round"></div>
@@ -129,6 +133,7 @@
       </div>
       <p id="chat-blip" hidden></p>
       <button id="btn-fire" type="button">FIRE</button>
+      <button id="btn-reload" type="button" aria-label="Reload">RELOAD</button>
       <div id="cluster">
         <div class="ability-row">
           <button id="ab-dash" class="ab" type="button" data-ability="dash" hidden><span class="veil"></span><span class="ab-label">DASH</span></button>
@@ -201,10 +206,10 @@
       <div class="settings-card">
         <p class="eyebrow">Settings</p>
         <h2>Settings</h2>
-        <label class="sens" for="music-vol">Music <b id="music-value">0.75</b></label>
-        <input id="music-vol" type="range" min="0" max="1" step="0.05" value="0.75" />
-        <label class="sens" for="sfx-vol">Sound effects <b id="sfx-value">1.00</b></label>
-        <input id="sfx-vol" type="range" min="0" max="1" step="0.05" value="1" />
+        <label class="sens" for="music-vol">Music <b id="music-value">0.50</b></label>
+        <input id="music-vol" type="range" min="0" max="1" step="0.05" value="0.5" />
+        <label class="sens" for="sfx-vol">Sound effects <b id="sfx-value">0.50</b></label>
+        <input id="sfx-vol" type="range" min="0" max="1" step="0.05" value="0.5" />
         <label class="sens" for="look-sens">Look sensitivity <b id="look-sens-value">1.15</b></label>
         <input id="look-sens" type="range" min="0.45" max="2.4" step="0.05" value="1.15" />
         <p class="fine">Drag the right half of the screen to turn. Higher turns faster. Saved on this device.</p>
