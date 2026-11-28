@@ -70,15 +70,15 @@ function mountGlb(root: THREE.Object3D, model: THREE.Object3D): THREE.Vector3 {
 }
 
 function buildSmg(root: THREE.Object3D, owned: Bag): THREE.Vector3 {
-  addBox(root, owned, 0x2a3136, 0.078, 0.082, 0.11, 0, 0.03, 0.01);
-  addBarrel(root, owned, 0x1a1e22, 0.018, 0.055, 0, 0.048, -0.075);
-  addBarrel(root, owned, 0x101418, 0.024, 0.018, 0, 0.048, -0.108);
-  addBox(root, owned, 0x101418, 0.034, 0.18, 0.042, 0, -0.1, 0.01);
-  addBox(root, owned, 0x24282e, 0.036, 0.09, 0.042, 0, -0.02, 0.07);
-  addBox(root, owned, 0x3d454c, 0.062, 0.1, 0.018, 0, 0.045, 0.078);
-  addBox(root, owned, 0x3d454c, 0.02, 0.018, 0.05, 0, 0.08, 0.05);
-  addBox(root, owned, 0x1c2228, 0.022, 0.012, 0.07, 0, 0.078, -0.01);
-  return new THREE.Vector3(0, 0.048, -0.122);
+  addBox(root, owned, 0x8d969e, 0.072, 0.07, 0.13, 0, 0.03, 0.02);
+  addBarrel(root, owned, 0xc5ccd2, 0.016, 0.07, 0, 0.046, -0.07);
+  addBarrel(root, owned, 0x5c656c, 0.022, 0.016, 0, 0.046, -0.11);
+  addBox(root, owned, 0x2a3036, 0.032, 0.16, 0.04, 0, -0.09, 0.02);
+  addBox(root, owned, 0x6b4e38, 0.034, 0.09, 0.04, 0, -0.02, 0.08);
+  addBox(root, owned, 0xb7c0c8, 0.06, 0.09, 0.016, 0, 0.05, 0.09);
+  addBox(root, owned, 0x6e5844, 0.02, 0.016, 0.045, 0, 0.075, 0.06);
+  addBox(root, owned, 0x4e565c, 0.02, 0.012, 0.08, 0, 0.072, 0);
+  return new THREE.Vector3(0, 0.046, -0.125);
 }
 
 function buildRifle(root: THREE.Object3D, owned: Bag): THREE.Vector3 {
@@ -122,8 +122,7 @@ export function buildGun(id: WeaponId): Viewmodel {
     hold = new THREE.Vector3(0.26, -0.24, -0.46);
   } else if (id === "smg") {
     muzzle = buildSmg(root, owned);
-    hold = new THREE.Vector3(0.2, -0.12, -0.38);
-    root.rotation.y = -0.4;
+    hold = new THREE.Vector3(0.22, -0.2, -0.36);
   } else if (id === "rifle") {
     muzzle = buildRifle(root, owned);
     hold = new THREE.Vector3(0.18, -0.18, -0.32);
@@ -157,7 +156,6 @@ export function buildGun(id: WeaponId): Viewmodel {
   pivot.add(shell);
   const flash = flashAt(pivot, owned, muzzle);
   root.position.copy(hold);
-  if (id !== "smg") root.rotation.y = 0;
   const pose = (fraction: number, shotgun: boolean) => {
     const pump = pivot.children.find((child) => child.userData.pump) as THREE.Mesh | undefined;
     if (fraction <= 0.001) {

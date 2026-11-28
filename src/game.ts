@@ -61,6 +61,48 @@ import { clearSave, continueLabel, loadSave, SAVE_VERSION, storeSave, type RunSa
 
 const GRAVITY = 22;
 
+function bloodPoolMaterial(): THREE.MeshStandardMaterial {
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 128;
+  const g = canvas.getContext("2d");
+  if (g) {
+    g.clearRect(0, 0, 128, 128);
+    const blobs: [number, number, number][] = [
+      [66, 64, 34],
+      [50, 58, 22],
+      [78, 52, 18],
+      [58, 78, 20],
+      [86, 72, 14],
+      [44, 74, 12],
+      [72, 40, 11],
+    ];
+    for (const [x, y, r] of blobs) {
+      const shade = g.createRadialGradient(x, y, r * 0.05, x, y, r);
+      shade.addColorStop(0, "rgba(92, 10, 16, 0.92)");
+      shade.addColorStop(0.42, "rgba(70, 8, 12, 0.55)");
+      shade.addColorStop(0.75, "rgba(48, 6, 10, 0.18)");
+      shade.addColorStop(1, "rgba(40, 4, 8, 0)");
+      g.fillStyle = shade;
+      g.beginPath();
+      g.ellipse(x, y, r, r * 0.82, (x - 64) * 0.02, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshStandardMaterial({
+    map,
+    color: 0xc42832,
+    transparent: true,
+    depthWrite: false,
+    roughness: 0.22,
+    metalness: 0.04,
+    emissive: 0x3a080c,
+    emissiveIntensity: 0.18,
+  });
+}
+
 function readStoredVolumes(): { music: number; sfx: number } {
   const migrated = localStorage.getItem("furry-front-vol50") === "1";
   const read = (key: string, oldDefault: number) => {
@@ -279,8 +321,8 @@ export class Game {
   private reviveHand: THREE.Group | null = null;
   private slaps: { mesh: THREE.Mesh; from: THREE.Vector3; rest: THREE.Vector3; t: number; dur: number; hit: boolean; x: number; y: number; z: number }[] = [];
   private dolls: { enemy: Enemy; doll: Ragdoll }[] = [];
-  private readonly bloodGeo = new THREE.CircleGeometry(1, 12);
-  private readonly bloodMat = new THREE.MeshBasicMaterial({ color: 0x8e1424, transparent: true, opacity: 0.82, depthWrite: false });
+  private readonly bloodGeo = new THREE.CircleGeometry(1, 20);
+  private readonly bloodMat = bloodPoolMaterial();
   private spawnT = 0;
   private countT = 0;
   private interT = 0;
@@ -1302,7 +1344,7 @@ export class Game {
     const pool = new THREE.Mesh(this.bloodGeo, this.bloodMat);
     pool.rotation.x = -Math.PI / 2;
     pool.position.set(e.x, 0.03, e.z);
-    pool.scale.setScalar(0.18);
+    pool.scale.setScalar(0.12);
     pool.renderOrder = 1;
     this.scene.add(pool);
     e.pool = pool;
@@ -1313,7 +1355,7 @@ export class Game {
       if (row.doll.sim) stepRagdoll(row.doll, dt);
       const pool = row.enemy.pool;
       if (pool) {
-        const next = Math.min(1.15, pool.scale.x + dt * 0.42);
+        const next = Math.min(0.55, pool.scale.x + dt * 0.22);
         pool.scale.setScalar(next);
         pool.position.set(row.enemy.x, 0.03, row.enemy.z);
       }
@@ -3009,8 +3051,8 @@ export class Game {
       rig.group.userData.rise = rise;
       const lie = p.down ? 1 : rise / 0.7;
       rig.group.rotation.order = "YXZ";
-      rig.group.rotation.set(0, p.yaw, lie * (Math.PI / 2));
-      rig.group.position.set(p.x, lie > 0 ? 0.55 : 0, p.z);
+      rig.group.rotation.set(lie * 1.2, p.yaw, lie * 0.35);
+      rig.group.position.set(p.x, lie > 0 ? 0.32 : 0, p.z);
       poseFolk(rig, this.time, {
         moving: this.time < Number(rig.group.userData.movingUntil ?? 0) && !p.down && !p.revive,
         airborne: p.y > 0.35 && !p.down,

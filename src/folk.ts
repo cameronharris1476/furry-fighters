@@ -60,6 +60,10 @@ export interface FolkRig {
     legR?: THREE.Object3D;
     armL?: THREE.Object3D;
     armR?: THREE.Object3D;
+    foreL?: THREE.Object3D;
+    foreR?: THREE.Object3D;
+    shinL?: THREE.Object3D;
+    shinR?: THREE.Object3D;
     head?: THREE.Object3D;
   };
 }
@@ -97,6 +101,7 @@ export function buildFolk(id: FolkId, name?: string): FolkRig {
     if (gun) {
       gun.position.set(0.16, 1.02, 0.22);
       gun.rotation.set(0.15, 0.5, 0.1);
+      gun.userData.holster = true;
       bob.add(gun);
     }
     const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 5), new THREE.MeshBasicMaterial({ color: 0xfff1b0 }));
@@ -119,8 +124,12 @@ export function buildFolk(id: FolkId, name?: string): FolkRig {
       bones: {
         legL: boneOf(model, "UpperLegL"),
         legR: boneOf(model, "UpperLegR"),
+        shinL: boneOf(model, "LowerLegL"),
+        shinR: boneOf(model, "LowerLegR"),
         armL: boneOf(model, "UpperArmL"),
         armR: boneOf(model, "UpperArmR"),
+        foreL: boneOf(model, "LowerArmL"),
+        foreR: boneOf(model, "LowerArmR"),
         head: boneOf(model, "Head"),
       },
     };
@@ -186,12 +195,27 @@ export function poseFolk(rig: FolkRig, time: number, opts: { moving: boolean; ai
   if (opts.down) {
     rig.bob.rotation.set(0, 0, 0);
     rig.bob.position.y = 0;
-    rig.hipL.rotation.x = 0.15;
-    rig.hipR.rotation.x = -0.1;
-    rig.armL.rotation.x = -0.4;
-    rig.armR.rotation.x = 0.2;
+    rig.bob.traverse((obj) => {
+      if (obj.userData.holster) obj.visible = false;
+    });
+    swingBone(rig.bones?.armL, -1.25);
+    swingBone(rig.bones?.armR, 0.55);
+    swingBone(rig.bones?.foreL, -1.15);
+    swingBone(rig.bones?.foreR, 0.25);
+    swingBone(rig.bones?.legL, 0.45);
+    swingBone(rig.bones?.legR, 0.7);
+    swingBone(rig.bones?.shinL, 1.05);
+    swingBone(rig.bones?.shinR, 1.15);
+    swingBone(rig.bones?.head, 0.35);
+    rig.hipL.rotation.x = 0.55;
+    rig.hipR.rotation.x = 0.8;
+    rig.armL.rotation.set(-0.9, 0, 0.15);
+    rig.armR.rotation.set(0.35, 0, -0.2);
     return;
   }
+  rig.bob.traverse((obj) => {
+    if (obj.userData.holster) obj.visible = true;
+  });
   const mixer = rig.torso.userData.mixer as THREE.AnimationMixer | undefined;
   const actions = rig.torso.userData.actions as Record<string, THREE.AnimationAction> | undefined;
   if (mixer && actions) {
