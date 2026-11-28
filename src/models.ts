@@ -3,19 +3,29 @@ import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 import type { EnemyKind } from "./balance";
 import { createAnthro } from "./anthro";
+import { spawnTripo } from "./tripo";
 import type { FolkId } from "./folk";
 import type { WeaponId } from "./balance";
 
 const loader = new GLTFLoader();
 const cache = new Map<string, GLTF>();
 
+export const TRIPO: Record<EnemyKind, string> = {
+  fox: "./assets/characters/fox.glb",
+  bear: "./assets/characters/bear.glb",
+  thrower: "./assets/characters/raccoon.glb",
+  cat: "./assets/characters/fox.glb",
+  chud: "./assets/characters/chud.glb",
+  nyx: "./assets/characters/fox.glb",
+};
+
 export const MODEL = {
-  fox: "./assets/animals/fox.glb",
-  bear: "./assets/animals/bull.glb",
-  thrower: "./assets/animals/wolf.glb",
-  cat: "./assets/animals/husky.glb",
-  chud: "./assets/animals/bull.glb",
-  nyx: "./assets/animals/wolf.glb",
+  fox: TRIPO.fox,
+  bear: TRIPO.bear,
+  thrower: TRIPO.thrower,
+  cat: TRIPO.cat,
+  chud: TRIPO.chud,
+  nyx: TRIPO.nyx,
   folk: "./assets/people/farmer.glb",
   sidearm: "./assets/guns/pistol.glb",
   smg: "./assets/guns/revolver.glb",
@@ -45,13 +55,6 @@ export async function preloadModels(onProgress?: (done: number, total: number) =
     }),
   );
   await preloadTextures();
-  for (const kind of ["fox", "bear", "thrower", "cat", "chud", "nyx"] as const) {
-    try {
-      createAnthro(kind);
-    } catch {
-      /* spawn falls back to the CC0 animal */
-    }
-  }
 }
 
 const textures: Record<string, THREE.Texture> = {};
@@ -333,6 +336,8 @@ function wear(kind: EnemyKind, object: THREE.Object3D): void {
 }
 
 export function takeEnemyModel(kind: EnemyKind, height: number): SkinnedEnemy | null {
+  const tripo = cache.get(TRIPO[kind]);
+  if (tripo) return spawnTripo(kind, tripo, height);
   try {
     const custom = createAnthro(kind);
     fitHeight(custom.object, height);
@@ -394,16 +399,6 @@ export function takeEnemyModel(kind: EnemyKind, height: number): SkinnedEnemy | 
 }
 
 export function takeFolkModel(_id: FolkId, colors: { shirt: number; pants: number; skin: number; hat: number }): THREE.Object3D | null {
-  try {
-    const custom = createAnthro("human", colors);
-    fitHeight(custom.object, 1.75);
-    custom.object.userData.mixer = custom.mixer;
-    custom.object.userData.actions = custom.actions;
-    custom.object.userData.folk = _id;
-    return custom.object;
-  } catch {
-    /* farmer glb remains */
-  }
   const gltf = cache.get(MODEL.folk);
   if (!gltf) return null;
   const object = cloneSkinned(gltf.scene);

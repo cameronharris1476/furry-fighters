@@ -439,6 +439,7 @@ export class Game {
         e.hitFlash = Math.max(0, e.hitFlash - dt * 4);
         if (!e.alive) e.deadTimer += dt;
       }
+      if (e.skinned) e.skinned.mixer.update(dt);
       syncEnemy(e, this.camera);
     }
     if (this.session.role === "client") this.updateFx(dt);
@@ -3005,6 +3006,50 @@ export class Game {
       clearMobs: () => game.clearMobs(),
       freeze: (on: boolean) => {
         game.freeze = on;
+      },
+      fall: (t = 0.7) => {
+        for (const e of game.enemies) {
+          e.alive = false;
+          e.state = "dead";
+          e.deadTimer = t;
+        }
+      },
+      clip: (name: string, time = 0.25) => {
+        const report: { name: string; time: number; weight: number; running: string[]; hand: number[]; footL: number[]; footR: number[] }[] = [];
+        for (const e of game.enemies) {
+          if (!e.skinned) continue;
+          const action = e.skinned.actions[name];
+          if (!action) continue;
+          for (const other of Object.values(e.skinned.actions)) {
+            if (other !== action) other.stop();
+          }
+          action.enabled = true;
+          action.reset().play();
+          action.setEffectiveWeight(1);
+          action.time = time;
+          e.clip = name;
+          e.skinned.mixer.update(0.016);
+          const root = e.skinned.object;
+          const hand = root.getObjectByName("mixamorigRightHand");
+          const footL = root.getObjectByName("mixamorigLeftFoot");
+          const footR = root.getObjectByName("mixamorigRightFoot");
+          const p = (obj: THREE.Object3D | null | undefined) => {
+            if (!obj) return [0, 0, 0];
+            const v = new THREE.Vector3();
+            obj.getWorldPosition(v);
+            return [Math.round(v.x * 100), Math.round(v.y * 100), Math.round(v.z * 100)];
+          };
+          report.push({
+            name,
+            time: action.time,
+            weight: action.getEffectiveWeight(),
+            running: Object.values(e.skinned.actions).filter((a) => a.isRunning()).map((a) => a.getClip().name),
+            hand: p(hand),
+            footL: p(footL),
+            footR: p(footR),
+          });
+        }
+        return report;
       },
       lookAt: (kind?: EnemyKind) => game.lookAt(kind),
       facePlayer: () => game.faceAll(),

@@ -107,6 +107,7 @@ export interface Enemy {
   owned: THREE.Material[];
   skinned?: SkinnedEnemy;
   clip?: string;
+  headFrac?: number;
 }
 
 export interface SimWorld {
@@ -365,6 +366,7 @@ export function createEnemy(kind: EnemyKind, wave: number, x: number, z: number,
     parts,
     owned: [bodyMat, barMat],
     skinned: skinned ?? undefined,
+    headFrac: skinned?.object.userData.headFrac as number | undefined,
   };
 }
 
@@ -374,13 +376,16 @@ export function hurtboxes(e: Enemy): Hurtbox[] {
   const fz = Math.cos(yaw);
   return [
     { x: e.x, y: e.y + e.height * 0.5, z: e.z, r: e.radius * 0.95, head: false },
-    { x: e.x + fx * 0.12, y: e.y + e.height * 0.84, z: e.z + fz * 0.12, r: Math.max(0.18, e.radius * 0.42), head: true },
+    { x: e.x + fx * 0.12, y: e.y + e.height * (e.headFrac ?? 0.84), z: e.z + fz * 0.12, r: Math.max(0.18, e.radius * 0.42), head: true },
   ];
 }
 
 export function syncEnemy(e: Enemy, camera: THREE.Camera): void {
   e.group.position.set(e.x, e.y, e.z);
+  e.group.rotation.order = "YXZ";
   e.group.rotation.y = e.yaw;
+  e.group.rotation.z = 0;
+  e.group.rotation.x = e.state === "dead" ? Math.min(1.35, e.deadTimer * 2.1) : 0;
   e.bar.visible = e.alive;
   e.bar.position.set(e.x, e.y + e.height + 0.32, e.z);
   e.bar.quaternion.copy(camera.quaternion);
@@ -473,7 +478,6 @@ function driveSkinned(e: Enemy, dt: number, moving: boolean): boolean {
     playClip(e.skinned.actions, key, key === "Death" || key === "Hit");
     e.clip = key;
   }
-  e.skinned.mixer.update(dt);
   return true;
 }
 

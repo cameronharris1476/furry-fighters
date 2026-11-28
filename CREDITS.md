@@ -13,7 +13,7 @@ Both tracks are CC0. No attribution is required. The names are still shown on th
 
 CC0 models and textures, downloaded into `public/assets` and loaded at runtime (not inlined into the page):
 
-Enemy bodies are original smooth skinned meshes generated in the game (a surface net over an anthro skeleton), not the quadruped animal files. Each one has walk, run, attack, hit, and death clips on that skeleton, cloth materials (metalness 0), and a soft rim so the fur does not go black. The CC0 animal GLBs remain only as a fallback if generation fails.
+Enemy bodies are textured characters generated with Tripo AI (https://tripo3d.ai): fox, bear, raccoon, and the obese Chud bull. They ship in `public/assets/characters/` resized to 1024 WebP and simplified to about 11k triangles. Cat is the fox tinted lilac and narrowed. Nyx is the fox tinted dark violet with glowing cyan eyes. Walk, run, attack, hit, death, and the Chud waddle are procedural clips on the Mixamo skeleton. The older generated meshes and CC0 animals remain as fallbacks.
 
 - Quaternius, CC0, via the 2022 copies in https://github.com/trebeljahr/quaternius-showcase (do not mix with newer Quaternius packs that use the Quaternius Asset License):
   - Ultimate Animated Animals: Fox, Bull (used as the bear and the Chud boss), Wolf (thrower and Nyx), Husky (cat stand-in; that pack has no cat or raccoon).
