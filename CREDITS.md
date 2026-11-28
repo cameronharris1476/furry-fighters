@@ -11,4 +11,13 @@ Both tracks are CC0. No attribution is required. The names are still shown on th
 
 ## Graphics
 
-Characters, guns, and the arena are original low-poly meshes built in code for this game, with MeshStandard materials, a generated wood grain for barricade boards, and a generated ground texture. Lighting uses Three.js' built-in room environment for soft reflections and one shadow-casting sun per map. No third-party model pack is bundled, so the download stays the game itself.
+CC0 models and textures, downloaded into `public/assets` and loaded at runtime (not inlined into the page):
+
+- Quaternius, CC0, via the 2022 copies in https://github.com/trebeljahr/quaternius-showcase (do not mix with newer Quaternius packs that use the Quaternius Asset License):
+  - Ultimate Animated Animals: Fox, Bull (used as the bear and the Chud boss), Wolf (thrower and Nyx), Husky (cat stand-in; that pack has no cat or raccoon).
+  - Modular Men: Farmer, recolored per teammate (flannel, jeans, hat colors) and posed on the skeleton.
+  - Survival Kit: Pistol, Revolver, Shotgun viewmodels.
+  - Nature / Simple Nature / Platformer: palm, dead birch, rock, bush, crate.
+- ambientCG, CC0: Ground037 sand/dirt (color, normal, roughness) and Wood049 planks, resized to 512 JPG.
+
+The animal clips (Walk, Gallop, Attack, Hit, Death) play through Three.js AnimationMixer. Teammate walk cycles swing the farmer skeleton. Barricade boards, shack walls, swamp ground, and the club floor use the PBR maps. Tone mapping is ACES Filmic with a low exposure so the sand stays sand. One shadow-casting sun per map. If a file fails to load, the older procedural mesh is still there as a fallback.

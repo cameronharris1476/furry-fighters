@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { surfaceMaterial } from "./models";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { MapId } from "./balance";
 import { overlaps, type Collider } from "./physics";
@@ -128,6 +129,20 @@ function skyDome(top: number, bottom: number): THREE.Mesh {
 }
 
 function groundSheet(color: number, accent: number, w: number, d: number, y: number): THREE.Mesh {
+  const pbr =
+    color === 0xe6c78a
+      ? surfaceMaterial("sand", w / 8, d / 8, 0xa07a48)
+      : color === 0x4a5840
+        ? surfaceMaterial("sand", w / 10, d / 10, 0x6d7348)
+        : surfaceMaterial("wood", w / 6, d / 6, 0x2a2438);
+  if (pbr) {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), pbr);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.y = y;
+    mesh.receiveShadow = true;
+    disposables.push(pbr, mesh.geometry);
+    return mesh;
+  }
   const canvas = document.createElement("canvas");
   canvas.width = 256;
   canvas.height = 256;
@@ -164,21 +179,7 @@ function column(d: Draft, color: number, x: number, z: number, r: number, h: num
 }
 
 function palm(d: Draft, x: number, z: number, h = 3.4): void {
-  const trunk = new THREE.CylinderGeometry(0.16, 0.26, h, 6);
-  trunk.translate(x, h / 2, z);
-  d.parts.push(paint(trunk, 0x8a5a32));
   d.colliders.push({ type: "circle", x, z, r: 0.28, minY: 0, maxY: h });
-  for (let i = 0; i < 5; i++) {
-    const frond = new THREE.ConeGeometry(0.16, 1.5, 5);
-    frond.translate(0, 0.65, 0);
-    frond.rotateZ(Math.PI / 2.5);
-    frond.rotateY((i / 5) * Math.PI * 2);
-    frond.translate(x, h, z);
-    d.parts.push(paint(frond, i % 2 ? 0x2f9e4a : 0x3fbf5a));
-  }
-  const nut = new THREE.SphereGeometry(0.28, 7, 5);
-  nut.translate(x, h - 0.1, z);
-  d.parts.push(paint(nut, 0x2a7a38));
 }
 
 function mangrove(d: Draft, x: number, z: number, s = 1): void {
@@ -295,8 +296,8 @@ function waterMaterial(shallow: number, deep: number): THREE.ShaderMaterial {
 
 function beach(): MapRuntime {
   const d: Draft = { parts: [], colliders: [], group: new THREE.Group() };
-  addBox(d, 0xe4c88a, 0, -0.25, -2, 78, 0.5, 64);
-  addBox(d, 0xd7b56e, 0, 0.05, 20, 70, 0.12, 10);
+  addBox(d, 0xb08958, 0, -0.25, -2, 78, 0.5, 64);
+  addBox(d, 0x8a6840, 0, 0.05, 20, 70, 0.12, 10);
   d.group.add(groundSheet(0xe6c78a, 0xc4a06a, 68, 52, 0.03));
   const gapW = 3.4;
   wallRunX(d, 0xc9a56a, -28, -32, 32, 1.05, 2.5, [-22, -8, 26], gapW);
@@ -368,8 +369,8 @@ function beach(): MapRuntime {
 
   finish(d);
   d.group.add(skyDome(0x7ec8ff, 0xf6d7a4));
-  const hemi = new THREE.HemisphereLight(0xfff4dc, 0xc4a36e, 1.45);
-  const sun = new THREE.DirectionalLight(0xfff7ea, 1.45);
+  const hemi = new THREE.HemisphereLight(0xfff4dc, 0xc4a36e, 0.48);
+  const sun = new THREE.DirectionalLight(0xfff7ea, 0.62);
   sun.position.set(22, 30, 10);
   d.group.add(hemi, sun);
   return {
@@ -394,7 +395,7 @@ function beach(): MapRuntime {
       oceanMat.uniforms.uTime.value = t;
     },
     background: 0x8ecfff,
-    fog: new THREE.Fog(0xc5e7ff, 42, 110),
+    fog: new THREE.Fog(0xb7d4ea, 24, 72),
   };
 }
 
@@ -484,8 +485,8 @@ function swamp(): MapRuntime {
   d.group.add(groundSheet(0x4a5840, 0x2f3b2c, 60, 60, 0.015));
   finish(d);
   d.group.add(skyDome(0x6d8a74, 0x1c2820));
-  const hemi = new THREE.HemisphereLight(0xd5e7cf, 0x3a4a34, 1.45);
-  const sun = new THREE.DirectionalLight(0xe7f0dc, 1.25);
+  const hemi = new THREE.HemisphereLight(0xd5e7cf, 0x3a4a34, 0.62);
+  const sun = new THREE.DirectionalLight(0xe7f0dc, 0.7);
   sun.position.set(-12, 18, 8);
   const lamp = new THREE.PointLight(0xffb703, 18, 9, 2);
   lamp.position.set(11, 2.2, 10.5);
@@ -612,15 +613,14 @@ function club(reducedMotion: boolean): MapRuntime {
         vec3 b = vec3(0.15, 0.85, 1.0);
         vec3 c = vec3(0.65, 1.0, 0.25);
         vec3 col = n > 0.35 ? a : n > -0.25 ? b : c;
-        col *= 0.45 + 0.55 * (0.5 + 0.5 * sin(uTime * 2.2 + cell.x));
-        outColor = vec4(col, 1.0);
+        outColor = vec4(col * 0.12, 1.0);
       }
     `,
   });
   disposables.push(floorMat);
   const dance = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), floorMat);
   dance.rotation.x = -Math.PI / 2;
-  dance.position.y = 0.04;
+  dance.position.y = -3;
   d.group.add(dance);
   disposables.push(dance.geometry);
 
@@ -634,21 +634,21 @@ function club(reducedMotion: boolean): MapRuntime {
 
   finish(d);
   d.group.add(skyDome(0x2a1848, 0x07060e));
-  const hemi = new THREE.HemisphereLight(0x8a4aaa, 0x1a1020, 1.05);
-  const dim = new THREE.DirectionalLight(0xb0b8ff, 0.85);
+  const hemi = new THREE.HemisphereLight(0x8a4aaa, 0x1a1020, 0.35);
+  const dim = new THREE.DirectionalLight(0xb0b8ff, 0.18);
   dim.position.set(4, 10, -6);
-  const pink = new THREE.PointLight(0xff2bd6, 36, 16, 2);
+  const pink = new THREE.PointLight(0xff2bd6, 1.2, 14, 2);
   pink.position.set(-6, 2.4, -4);
-  const cyan = new THREE.PointLight(0x33e7ff, 32, 16, 2);
+  const cyan = new THREE.PointLight(0x33e7ff, 1, 14, 2);
   cyan.position.set(6, 2.2, 4);
-  const amber = new THREE.PointLight(0xffb703, 22, 10, 2);
+  const amber = new THREE.PointLight(0xffb703, 0.6, 10, 2);
   amber.position.set(12.2, 2, -11.2);
-  const strobe = new THREE.PointLight(0xffffff, 8, 20, 2);
+  const strobe = new THREE.PointLight(0xffffff, 0, 16, 2);
   strobe.position.set(0, 3.6, 0);
-  const sweepA = new THREE.SpotLight(0xff4fa3, 22, 24, Math.PI / 6, 0.45, 1);
+  const sweepA = new THREE.SpotLight(0xff4fa3, 0.35, 24, Math.PI / 6, 0.45, 1);
   sweepA.position.set(-4, 4.4, -2);
   sweepA.target.position.set(0, 0, 0);
-  const sweepB = new THREE.SpotLight(0x3de7ff, 20, 24, Math.PI / 6, 0.45, 1);
+  const sweepB = new THREE.SpotLight(0x3de7ff, 0.3, 24, Math.PI / 6, 0.45, 1);
   sweepB.position.set(4, 4.4, 2);
   sweepB.target.position.set(0, 0, 2);
   d.group.add(hemi, dim, pink, cyan, amber, strobe, sweepA, sweepA.target, sweepB, sweepB.target);
@@ -675,9 +675,9 @@ function club(reducedMotion: boolean): MapRuntime {
       floorMat.uniforms.uTime.value = reducedMotion ? 0 : t;
       if (!reducedMotion) {
         const pulse = Math.sin(t * 8);
-        strobe.intensity = pulse > 0.82 ? 48 : 6;
-        pink.intensity = 28 + Math.sin(t * 2.1) * 10;
-        cyan.intensity = 26 + Math.sin(t * 1.7 + 1) * 8;
+        strobe.intensity = pulse > 0.82 ? 0.4 : 0;
+        pink.intensity = 1.1 + Math.sin(t * 2.1) * 0.25;
+        cyan.intensity = 0.9 + Math.sin(t * 1.7 + 1) * 0.2;
         const a = t * 0.7;
         sweepA.target.position.set(Math.cos(a) * 6, 0, Math.sin(a) * 6);
         sweepB.target.position.set(Math.cos(a + 2) * 6, 0, Math.sin(a + 1.4) * 5);

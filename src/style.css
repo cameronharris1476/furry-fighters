@@ -31,6 +31,28 @@ button { touch-action: manipulation; }
   display: block;
   z-index: 0;
 }
+#boot {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 12px;
+  background: #140c18;
+  color: #fff6e8;
+  font: 600 14px sans-serif;
+}
+#boot.done { display: none; }
+#boot-bar {
+  width: 0;
+  height: 8px;
+  background: #ff5d8f;
+  border-radius: 99px;
+  justify-self: center;
+  box-shadow: 0 0 0 4px #3a2430;
+  min-width: 8px;
+}
 #fail {
   position: fixed;
   inset: 0;

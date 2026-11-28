@@ -52,6 +52,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { dressMap, surfaceMaterial } from "./models";
 import { Hud, type HudState, type ShopModel } from "./ui";
 import { buildGun, type Viewmodel } from "./viewmodel";
 import { FOLK, buildFolk, disposeFolk, folkById, poseFolk, type FolkId, type FolkRig } from "./folk";
@@ -370,6 +371,7 @@ export class Game {
     this.retryMap = id;
     this.mapId = id;
     this.map = buildMap(id, this.reduced);
+    dressMap(id, this.map.group);
     this.scene.add(this.map.group);
     this.scene.background = new THREE.Color(this.map.background);
     this.scene.fog = this.map.fog;
@@ -1650,8 +1652,8 @@ export class Game {
       g.add(rig.group);
       return rig;
     });
-    const hemi = new THREE.HemisphereLight(0xfff1dc, 0x8d6248, 1.45);
-    const sun = new THREE.DirectionalLight(0xfff6e8, 2.4);
+    const hemi = new THREE.HemisphereLight(0xfff1dc, 0x8d6248, 0.7);
+    const sun = new THREE.DirectionalLight(0xfff6e8, 0.85);
     sun.position.set(4, 8, 5);
     g.add(hemi, sun);
     this.scene.add(g);
@@ -1880,7 +1882,7 @@ export class Game {
       const composer = new EffectComposer(this.renderer);
       composer.addPass(new RenderPass(this.scene, this.camera));
       if (q.bloom) {
-        const bloom = new UnrealBloomPass(new THREE.Vector2(320, 180), q.bloomStrength, 0.45, 0.86);
+        const bloom = new UnrealBloomPass(new THREE.Vector2(320, 180), q.bloomStrength, 0.2, 1.2);
         composer.addPass(bloom);
         this.bloom = bloom;
       } else this.bloom = null;
@@ -2976,7 +2978,11 @@ export class Game {
         if (pitch !== undefined) game.player.pitch = pitch;
       },
       spawn: (kind: EnemyKind, x: number, z: number) => {
-        game.addEnemy(createEnemy(kind, Math.max(1, game.wave), x, z));
+        const e = createEnemy(kind, Math.max(1, game.wave), x, z);
+        e.state = "chase";
+        e.y = 0;
+        e.group.scale.setScalar(1);
+        game.addEnemy(e);
       },
       quiet: () => {
         game.queue = [];
@@ -3117,6 +3123,8 @@ function shareOrigin(): string {
 }
 
 function plankMaterial(): THREE.MeshStandardMaterial {
+  const pbr = surfaceMaterial("wood", 1, 0.35, 0xd7b07a);
+  if (pbr) return pbr;
   const canvas = document.createElement("canvas");
   canvas.width = 64;
   canvas.height = 64;

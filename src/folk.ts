@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { takeFolkModel } from "./models";
 
 export type FolkId = "dale" | "rusty" | "boone" | "wyatt";
 
@@ -54,6 +55,13 @@ export interface FolkRig {
   torso: THREE.Object3D;
   muzzle: THREE.Mesh;
   folk: FolkId;
+  bones?: {
+    legL?: THREE.Object3D;
+    legR?: THREE.Object3D;
+    armL?: THREE.Object3D;
+    armR?: THREE.Object3D;
+    head?: THREE.Object3D;
+  };
 }
 
 function limb(parent: THREE.Object3D, color: number, x: number, y: number, len: number, rad: number): THREE.Group {
@@ -64,11 +72,53 @@ function limb(parent: THREE.Object3D, color: number, x: number, y: number, len: 
   return pivot;
 }
 
+function boneOf(root: THREE.Object3D, name: string): THREE.Object3D | undefined {
+  const bone = root.getObjectByName(name);
+  if (bone) bone.userData.restX = bone.rotation.x;
+  return bone;
+}
+
+function swingBone(bone: THREE.Object3D | undefined, x: number, hang = 0): void {
+  if (!bone) return;
+  const rest = (bone.userData.restQ as THREE.Quaternion | undefined) ?? (bone.userData.restQ = bone.quaternion.clone());
+  const extra = new THREE.Quaternion().setFromEuler(new THREE.Euler(x, hang, 0));
+  bone.quaternion.copy(rest).multiply(extra);
+}
+
 export function buildFolk(id: FolkId, name?: string): FolkRig {
   const look = folkById(id);
   const group = new THREE.Group();
   const bob = new THREE.Group();
   group.add(bob);
+  const model = takeFolkModel(id, look);
+  if (model) {
+    bob.add(model);
+    const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 5), new THREE.MeshBasicMaterial({ color: 0xfff1b0 }));
+    muzzle.position.set(0.28, 1.15, 0.45);
+    muzzle.visible = false;
+    bob.add(muzzle);
+    if (name) bob.add(nameTag(name, look.tag));
+    const dummy = new THREE.Group();
+    return {
+      group,
+      bob,
+      hipL: dummy,
+      hipR: dummy,
+      armL: dummy,
+      armR: dummy,
+      head: dummy,
+      torso: model,
+      muzzle,
+      folk: id,
+      bones: {
+        legL: boneOf(model, "UpperLegL"),
+        legR: boneOf(model, "UpperLegR"),
+        armL: boneOf(model, "UpperArmL"),
+        armR: boneOf(model, "UpperArmR"),
+        head: boneOf(model, "Head"),
+      },
+    };
+  }
   const shirtless = id === "rusty";
   const torsoColor = shirtless ? look.skin : look.shirt;
   const armColor = shirtless ? look.skin : look.shirt;
@@ -118,6 +168,26 @@ export function buildFolk(id: FolkId, name?: string): FolkRig {
 
 export function poseFolk(rig: FolkRig, time: number, opts: { moving: boolean; airborne: boolean; down: boolean; firing?: boolean }): void {
   rig.muzzle.visible = !!opts.firing && !opts.down;
+  if (rig.bones) {
+    if (opts.down) {
+      rig.bob.position.y = 0.15;
+      rig.bob.rotation.x = 1.15;
+      swingBone(rig.bones.legL, 0.2);
+      swingBone(rig.bones.legR, -0.2);
+      swingBone(rig.bones.armL, -0.4);
+      swingBone(rig.bones.armR, 0.5);
+      return;
+    }
+    rig.bob.rotation.x = opts.moving ? 0.08 : 0;
+    const swing = opts.airborne ? -0.7 : opts.moving ? Math.sin(time * 9) * 0.7 : Math.sin(time * 1.6) * 0.05;
+    rig.bob.position.y = opts.moving ? Math.abs(Math.sin(time * 9)) * 0.06 : 0;
+    swingBone(rig.bones.legL, swing * 0.35);
+    swingBone(rig.bones.legR, -swing * 0.35);
+    swingBone(rig.bones.armL, -0.8);
+    swingBone(rig.bones.armR, 0.8);
+    swingBone(rig.bones.head, -swing * 0.08);
+    return;
+  }
   if (opts.down) {
     rig.bob.rotation.x = 0;
     rig.bob.position.y = 0;

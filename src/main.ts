@@ -5,6 +5,7 @@ import { AudioBus } from "./audio";
 import { Hud } from "./ui";
 import type { MapId } from "./balance";
 import { BUILD_ID } from "./buildid";
+import { preloadModels } from "./models";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#view");
 if (!canvas) throw new Error("missing canvas");
@@ -93,18 +94,26 @@ window.addEventListener("pointerdown", () => audio.unlock(), { once: false });
 const params = new URLSearchParams(location.search);
 const map = params.get("map");
 const join = params.get("join");
-if (join) {
-  const name = localStorage.getItem("furry-front-name") || "Guest";
-  void game.joinCoop(join, name);
-} else if (map === "beach" || map === "swamp" || map === "club") {
-  game.startMap(map, {
-    wave: Number(params.get("wave") || "1"),
-    coins: Number(params.get("coins") || "0"),
-    instant: true,
-  });
-} else {
-  game.startMenu();
-}
+const bootBar = document.getElementById("boot-bar");
+void preloadModels((done, total) => {
+  if (bootBar) bootBar.style.width = `${Math.round((done / total) * 220)}px`;
+}).then(() => {
+  document.getElementById("boot")?.classList.add("done");
+  game.start();
+  if (join) {
+    const name = localStorage.getItem("furry-front-name") || "Guest";
+    void game.joinCoop(join, name);
+  } else if (map === "beach" || map === "swamp" || map === "club") {
+    game.startMap(map, {
+      wave: Number(params.get("wave") || "1"),
+      coins: Number(params.get("coins") || "0"),
+      instant: true,
+    });
+  } else {
+    game.startMenu();
+  }
+  window.__game = game.api();
+});
 
 const seenBuild = localStorage.getItem("furry-front-build");
 if (seenBuild && seenBuild !== BUILD_ID) hud.toast("Updated");
@@ -115,5 +124,3 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
   navigator.serviceWorker.register(worker.href).catch(() => undefined);
 }
 
-window.__game = game.api();
-game.start();

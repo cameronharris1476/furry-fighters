@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { ENEMY_NAMES, scaleEnemy, type EnemyKind, type Tune } from "./balance";
 import { forActors, moveCircle, type Collider } from "./physics";
+import { playClip, takeEnemyModel, type SkinnedEnemy } from "./models";
 
 const geo = {
   sphere: new THREE.SphereGeometry(1, 14, 10),
@@ -104,6 +105,8 @@ export interface Enemy {
     belly?: THREE.Object3D;
   };
   owned: THREE.Material[];
+  skinned?: SkinnedEnemy;
+  clip?: string;
 }
 
 export interface SimWorld {
@@ -283,6 +286,11 @@ export function createEnemy(kind: EnemyKind, wave: number, x: number, z: number,
   const stats = scaleEnemy(kind, wave, tune);
   const built = buildMesh(kind);
   const { group, parts, bodyMat } = built;
+  const skinned = takeEnemyModel(kind, built.height);
+  if (skinned) {
+    for (const child of [...group.children]) group.remove(child);
+    group.add(skinned.object);
+  }
   const shadow = new THREE.Mesh(geo.shadow, shadowMat);
   shadow.position.y = 0.03;
   shadow.scale.setScalar(stats.radius * 1.35);
@@ -356,6 +364,7 @@ export function createEnemy(kind: EnemyKind, wave: number, x: number, z: number,
     barMat,
     parts,
     owned: [bodyMat, barMat],
+    skinned: skinned ?? undefined,
   };
 }
 
@@ -397,16 +406,28 @@ export function syncEnemy(e: Enemy, camera: THREE.Camera): void {
   e.barMat.color.setHSL(hue, 0.85, 0.48);
   const flash = e.hitFlash > 0;
   const wind = e.state === "windup" || e.state === "pound" || e.state === "chargeWindup" || e.state === "screech";
-  if (flash) {
-    e.bodyMat.emissive.setHex(0xffffff);
-    e.bodyMat.emissiveIntensity = e.hitFlash;
-  } else if (wind) {
-    e.bodyMat.emissive.setHex(0xff4a1a);
-    e.bodyMat.emissiveIntensity = 0.45;
-  } else {
-    e.bodyMat.emissive.setHex(0x000000);
-    e.bodyMat.emissiveIntensity = 0;
-  }
+  const paint = (mat: THREE.MeshStandardMaterial) => {
+    if (flash) {
+      mat.emissive.setHex(0xffffff);
+      mat.emissiveIntensity = e.hitFlash;
+    } else if (wind) {
+      mat.emissive.setHex(0xff4a1a);
+      mat.emissiveIntensity = 0.35;
+    } else {
+      mat.emissive.setHex(0x000000);
+      mat.emissiveIntensity = 0;
+    }
+  };
+  if (e.skinned) {
+    e.skinned.object.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const mat of mats) {
+        if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) paint(mat as THREE.MeshStandardMaterial);
+      }
+    });
+  } else paint(e.bodyMat);
 }
 
 function face(e: Enemy, x: number, z: number): void {
@@ -440,7 +461,24 @@ function steer(e: Enemy, dirx: number, dirz: number, speed: number, dt: number, 
   }
 }
 
+function driveSkinned(e: Enemy, dt: number, moving: boolean): boolean {
+  if (!e.skinned) return false;
+  let key = "Idle";
+  if (!e.alive || e.state === "dead") key = "Death";
+  else if (e.hitFlash > 0.55) key = "Hit";
+  else if (e.state === "windup" || e.state === "tearing" || e.state === "pound" || e.state === "screech") key = "Attack";
+  else if (e.state === "charge" || e.state === "leap") key = "Gallop";
+  else if (moving) key = "Walk";
+  if (e.clip !== key) {
+    playClip(e.skinned.actions, key, key === "Death" || key === "Hit");
+    e.clip = key;
+  }
+  e.skinned.mixer.update(dt);
+  return true;
+}
+
 function animateLimbs(e: Enemy, dt: number, moving: boolean): void {
+  if (driveSkinned(e, dt, moving)) return;
   const tearing = e.state === "tearing";
   const rate = tearing ? 14 : moving ? 8 + e.speed * 1.3 : 2.2;
   e.anim += dt * rate;
@@ -591,6 +629,10 @@ function separatePlayer(e: Enemy, w: SimWorld): void {
 export function updateEnemy(e: Enemy, dt: number, w: SimWorld): void {
   if (e.state === "dead") {
     e.deadTimer += dt;
+    if (driveSkinned(e, dt, false)) {
+      if (e.deadTimer > 1.05) e.remove = true;
+      return;
+    }
     const k = Math.max(0.01, 1 - e.deadTimer * 1.7);
     e.group.scale.setScalar(k * (1 + Math.sin(e.deadTimer * 28) * 0.08));
     e.y += dt * 1.6;
