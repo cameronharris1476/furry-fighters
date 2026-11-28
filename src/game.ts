@@ -61,6 +61,29 @@ import { clearSave, continueLabel, loadSave, SAVE_VERSION, storeSave, type RunSa
 
 const GRAVITY = 22;
 
+function woodGrainTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 128;
+  const g = canvas.getContext("2d");
+  if (g) {
+    g.fillStyle = "#a56a32";
+    g.fillRect(0, 0, 64, 128);
+    for (let y = 0; y < 128; y += 3) {
+      g.strokeStyle = y % 2 === 0 ? "rgba(70, 36, 12, 0.45)" : "rgba(210, 150, 80, 0.28)";
+      g.beginPath();
+      g.moveTo(0, y);
+      g.bezierCurveTo(16, y + 2, 40, y - 3, 64, y + 1);
+      g.stroke();
+    }
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  return map;
+}
+
 function bloodPoolMaterial(): THREE.MeshStandardMaterial {
   const canvas = document.createElement("canvas");
   canvas.width = 128;
@@ -127,6 +150,7 @@ const _aim = new THREE.Vector3();
 const _shot = new THREE.Vector3();
 const _origin = new THREE.Vector3();
 const _muzzle = new THREE.Vector3();
+const _muzzleForward = new THREE.Vector3();
 const _tan = new THREE.Vector3();
 const _bit = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
@@ -315,8 +339,8 @@ export class Game {
   private revives = 0;
   private traceFromGun = false;
   private downCam = 0;
-  private hammerT = 0;
   private repairing = false;
+  private swingU = -1;
   private hammer: THREE.Group | null = null;
   private reviveHand: THREE.Group | null = null;
   private slaps: { mesh: THREE.Mesh; from: THREE.Vector3; rest: THREE.Vector3; t: number; dur: number; hit: boolean; x: number; y: number; z: number }[] = [];
@@ -648,7 +672,6 @@ export class Game {
     this.flashT = Math.max(0, this.flashT - dt);
     if (this.hostDown) this.downCam = Math.min(1, this.downCam + dt * 2.4);
     else this.downCam = Math.max(0, this.downCam - dt * 1.5);
-    this.hammerT = Math.max(0, this.hammerT - dt);
     this.poseTools();
     if (this.view) {
       const gun = computeGun(this.build, this.player.weapon);
@@ -663,7 +686,7 @@ export class Game {
       this.view.root.rotation.x = this.kick * 0.22;
       this.view.flash.visible = this.flashT > 0 && frac <= 0;
       const reaching = this.reviveHeld && !this.hostDown && !!this.revivePrompt().label;
-      this.view.root.visible = !this.repairing && this.hammerT <= 0 && !reaching;
+      this.view.root.visible = !this.repairing && this.swingU < 0 && !reaching;
     }
   }
 
@@ -683,7 +706,7 @@ export class Game {
   private poseTools(): void {
     this.ensureTools();
     const reaching = this.reviveHeld && !this.hostDown && !!this.revivePrompt().label;
-    const fixing = this.repairing || this.hammerT > 0;
+    const fixing = this.repairing || this.swingU >= 0;
     if (this.reviveHand) {
       this.reviveHand.visible = reaching;
       if (reaching) {
@@ -693,42 +716,138 @@ export class Game {
       }
     }
     if (!this.hammer) return;
-    this.hammer.visible = fixing && !reaching;
-    if (!this.hammer.visible) return;
-    const swing = this.hammerT > 0 ? 1 - this.hammerT / 0.42 : 0.35 + Math.sin(this.time * 7) * 0.25;
-    this.hammer.position.set(0.16, -0.02 - swing * 0.34, -0.34 - swing * 0.16);
-    this.hammer.rotation.set(-1.1 + swing * 2.1, 0.2, -0.15);
+    const elbow = this.hammer.getObjectByName("elbow");
+    const wrist = this.hammer.getObjectByName("wrist");
+    this.hammer.visible = fixing && !reaching && !!elbow && !!wrist;
+    if (!this.hammer.visible || !elbow || !wrist) return;
+    const u = this.swingU < 0 ? 0 : Math.min(1, this.swingU);
+    const pose = (from: number, to: number, k: number) => from + (to - from) * k;
+    const smooth = (k: number) => k * k * (3 - 2 * k);
+    let elbowX = 0.45;
+    let wristX = 0.2;
+    if (u < 0.28) {
+      const k = smooth(u / 0.28);
+      elbowX = pose(0.45, 1.15, k);
+      wristX = pose(0.2, -0.35, k);
+    } else if (u < 0.5) {
+      const k = smooth((u - 0.28) / 0.22);
+      elbowX = pose(1.15, 0.32, k);
+      wristX = pose(-0.35, 0.55, k);
+    } else if (u < 0.66) {
+      elbowX = 0.32;
+      wristX = 0.42;
+    } else {
+      const k = smooth((u - 0.66) / 0.34);
+      elbowX = pose(0.32, 0.45, k);
+      wristX = pose(0.42, 0.2, k);
+    }
+    elbow.rotation.x = elbowX;
+    wrist.rotation.x = wristX;
   }
 
   private ensureTools(): void {
     if (this.hammer && this.reviveHand) return;
-    const skin = new THREE.MeshStandardMaterial({ color: 0xe0a070, roughness: 0.6, metalness: 0 });
-    const wood = new THREE.MeshStandardMaterial({ color: 0x8a5a32, roughness: 0.7, metalness: 0 });
-    const steel = new THREE.MeshStandardMaterial({ color: 0xc5ccd4, roughness: 0.35, metalness: 0.15 });
-    const sleeve = new THREE.MeshStandardMaterial({ color: 0xc4452d, roughness: 0.7, metalness: 0 });
+    const skin = new THREE.MeshStandardMaterial({ color: 0xe0a070, roughness: 0.55, metalness: 0 });
+    const wood = new THREE.MeshStandardMaterial({ map: woodGrainTexture(), color: 0xc48a48, roughness: 0.62, metalness: 0 });
+    const steel = new THREE.MeshStandardMaterial({ color: 0xb7c0c8, roughness: 0.28, metalness: 0.72 });
+    const sleeve = new THREE.MeshStandardMaterial({ color: 0xc4452d, roughness: 0.72, metalness: 0 });
     const hammer = new THREE.Group();
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.22, 0.07), sleeve);
-    arm.position.set(0, 0.02, 0.06);
-    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.07), skin);
-    hand.position.set(0, -0.1, 0.01);
-    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.2, 0.03), wood);
-    handle.position.set(0.01, -0.04, -0.08);
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.045, 0.04), steel);
-    head.position.set(0.01, 0.07, -0.08);
-    hammer.add(arm, hand, handle, head);
-    hammer.scale.setScalar(0.62);
+    hammer.position.set(0.24, -0.16, -0.14);
+    const sleeveMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.036, 0.13, 16), sleeve);
+    sleeveMesh.rotation.x = Math.PI / 2;
+    sleeveMesh.position.set(0, 0, -0.06);
+    const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.037, 0.009, 8, 18), sleeve);
+    cuff.position.set(0, 0, -0.12);
+    const elbow = new THREE.Group();
+    elbow.name = "elbow";
+    elbow.position.set(0, 0, -0.13);
+    const joint = new THREE.Mesh(new THREE.SphereGeometry(0.034, 16, 12), skin);
+    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, 0.12, 16), skin);
+    forearm.rotation.x = Math.PI / 2;
+    forearm.position.set(0, 0, -0.06);
+    const wrist = new THREE.Group();
+    wrist.name = "wrist";
+    wrist.position.set(0, 0, -0.12);
+    wrist.rotation.z = -0.25;
+    const wristBone = new THREE.Mesh(new THREE.SphereGeometry(0.032, 14, 10), skin);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.028, 16, 12), skin);
+    hand.scale.set(1.15, 0.62, 0.9);
+    hand.position.set(0, 0.006, -0.05);
+    const knuckles = new THREE.Mesh(new THREE.SphereGeometry(0.012, 12, 8), skin);
+    knuckles.scale.set(2.4, 0.65, 0.7);
+    knuckles.position.set(0.01, 0.024, -0.03);
+    const leather = new THREE.MeshStandardMaterial({ color: 0x6b3a22, roughness: 0.78, metalness: 0 });
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.18, 14), wood);
+    handle.rotation.x = Math.PI / 2;
+    handle.position.set(0, -0.01, -0.11);
+    const wrap = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.05, 12), leather);
+    wrap.rotation.x = Math.PI / 2;
+    wrap.position.set(0, -0.01, -0.08);
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.1, 16), steel);
+    head.rotation.z = Math.PI / 2;
+    head.position.set(0, -0.01, -0.19);
+    const face = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.016, 14), steel);
+    face.rotation.z = Math.PI / 2;
+    face.position.set(0.054, -0.01, -0.19);
+    wrist.add(wristBone, hand, knuckles, handle, wrap, head, face);
+    for (let i = 0; i < 4; i++) {
+      const finger = new THREE.Group();
+      finger.position.set(0.012, 0.02, -0.04 - i * 0.022);
+      const prox = new THREE.Mesh(new THREE.CapsuleGeometry(0.0075, 0.02, 3, 8), skin);
+      prox.rotation.z = 1.15;
+      prox.position.set(0.008, 0.006, 0);
+      const tip = new THREE.Mesh(new THREE.CapsuleGeometry(0.0065, 0.014, 3, 8), skin);
+      tip.position.set(0.02, -0.012, 0);
+      tip.rotation.z = 2.1;
+      finger.add(prox, tip);
+      wrist.add(finger);
+    }
+    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.0085, 0.028, 3, 8), skin);
+    thumb.position.set(-0.012, 0.004, -0.07);
+    thumb.rotation.set(0.2, 0.35, 0.9);
+    wrist.add(thumb);
+    elbow.add(joint, forearm, wrist);
+    hammer.add(sleeveMesh, cuff, elbow);
     hammer.visible = false;
     this.camera.add(hammer);
+    this.camera.updateMatrixWorld(true);
+    const aim = new THREE.Vector3(0.1, -0.08, -0.48);
+    this.camera.localToWorld(aim);
+    hammer.lookAt(aim);
+    hammer.rotateY(Math.PI);
     this.hammer = hammer;
+    const glass = new THREE.MeshPhysicalMaterial({
+      color: 0xd7f6ff,
+      roughness: 0.08,
+      metalness: 0,
+      transmission: 0.65,
+      thickness: 0.02,
+      transparent: true,
+      opacity: 0.45,
+    });
+    const fluid = new THREE.MeshStandardMaterial({
+      color: 0x7dffe0,
+      emissive: 0x1ee6a0,
+      emissiveIntensity: 1.6,
+      roughness: 0.18,
+      metalness: 0,
+    });
     const stim = new THREE.Group();
-    const reach = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.32, 0.08), sleeve);
-    reach.position.set(0, 0.05, 0.05);
-    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.07, 0.1), skin);
-    palm.position.set(0, -0.14, -0.02);
-    const vial = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.12, 8), new THREE.MeshStandardMaterial({ color: 0x7dffb2, roughness: 0.3, metalness: 0 }));
-    vial.position.set(0.04, -0.16, -0.1);
-    vial.rotation.x = 0.6;
-    stim.add(reach, palm, vial);
+    const reach = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.03, 0.22, 10), sleeve);
+    reach.position.set(0, 0.04, 0.04);
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), skin);
+    palm.scale.set(1, 0.7, 0.8);
+    palm.position.set(0, -0.08, -0.01);
+    const vial = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.11, 12), glass);
+    vial.position.set(0.03, -0.12, -0.08);
+    vial.rotation.x = 0.7;
+    const liquid = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.07, 10), fluid);
+    liquid.position.copy(vial.position);
+    liquid.rotation.copy(vial.rotation);
+    const needle = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.002, 0.045, 6), steel);
+    needle.position.set(0.03, -0.19, -0.12);
+    needle.rotation.x = 0.7;
+    stim.add(reach, palm, vial, liquid, needle);
     stim.visible = false;
     this.camera.add(stim);
     this.reviveHand = stim;
@@ -1879,7 +1998,14 @@ export class Game {
   }
 
   private tracerStart(ox: number, oy: number, oz: number): THREE.Vector3 {
-    if (this.traceFromGun && this.view) return this.view.flash.getWorldPosition(_muzzle);
+    const muzzle = this.view?.root.getObjectByName("muzzle");
+    if (this.traceFromGun && muzzle) {
+      muzzle.updateWorldMatrix(true, false);
+      muzzle.getWorldPosition(_muzzle);
+      _muzzleForward.set(0, 0, -1).transformDirection(muzzle.matrixWorld);
+      _muzzle.addScaledVector(_muzzleForward, 0.02);
+      return _muzzle;
+    }
     return _muzzle.set(ox, oy, oz);
   }
 
@@ -2204,7 +2330,7 @@ export class Game {
     }
     this.repairing = true;
     this.repairT += dt;
-    if (this.repairT >= 0.48) {
+    if (this.repairT >= 0.8) {
       this.repairT = 0;
       gate.boards = Math.min(gate.maxBoards, gate.boards + 1);
       this.coinsN += 10;
@@ -2381,30 +2507,33 @@ export class Game {
     const from = new THREE.Vector3(rest.x + (ox / len) * 1.35, rest.y + 0.95, rest.z + (oz / len) * 1.35);
     mesh.position.copy(from);
     mesh.rotation.x = 0.8;
-    this.slaps.push({ mesh, from, rest, t: 0, dur: 0.34, hit: false, x: rest.x, y: rest.y, z: rest.z });
+    this.slaps.push({ mesh, from, rest, t: 0, dur: 0.8, hit: false, x: rest.x, y: rest.y, z: rest.z });
   }
 
   private tickSlaps(dt: number): void {
     this.slaps = this.slaps.filter((slap) => {
       slap.t += dt;
       const u = Math.min(1, slap.t / slap.dur);
-      const fly = u < 0.68 ? (u / 0.68) ** 2 * 1.14 : 1.14 - Math.min(1, (u - 0.68) / 0.18) * 0.14;
-      slap.mesh.position.lerpVectors(slap.from, slap.rest, Math.min(1.14, Math.max(0, fly)));
+      const fly = u < 0.5 ? (u / 0.5) ** 2 * 1.08 : 1.08 - Math.min(1, (u - 0.5) / 0.16) * 0.08;
+      slap.mesh.position.lerpVectors(slap.from, slap.rest, Math.min(1.08, Math.max(0, fly)));
       const homeRot = slap.mesh.userData.homeRot as THREE.Euler;
-      slap.mesh.rotation.x = homeRot.x * Math.min(1, u) + (1 - Math.min(1, u)) * 0.8;
-      if (u > 0.68 && !slap.hit) {
+      slap.mesh.rotation.x = homeRot.x * Math.min(1, u / 0.5) + (1 - Math.min(1, u / 0.5)) * 0.9;
+      if (u > 0.5 && !slap.hit) {
         slap.hit = true;
         slap.mesh.position.copy(slap.rest);
         slap.mesh.rotation.copy(homeRot);
-        this.burst(slap.x, slap.y, slap.z, 0xd7c4a2, 10);
+        this.burst(slap.x, slap.y, slap.z, 0xd7c4a2, 12);
         this.audio.whack();
-        if (Math.hypot(this.player.x - slap.x, this.player.z - slap.z) < 6) {
-          this.shake = Math.min(1, this.shake + 0.32);
-          this.hammerT = 0.42;
-        }
+        if (Math.hypot(this.player.x - slap.x, this.player.z - slap.z) < 6) this.shake = Math.min(1, this.shake + 0.38);
       }
       return u < 1;
     });
+    let swing = -1;
+    for (const slap of this.slaps) {
+      if (Math.hypot(this.player.x - slap.x, this.player.z - slap.z) > 6) continue;
+      swing = Math.max(swing, slap.t / slap.dur);
+    }
+    this.swingU = swing;
   }
 
   private ripBoard(id: number): void {
