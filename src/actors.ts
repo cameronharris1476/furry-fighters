@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { ENEMY_NAMES, scaleEnemy, type EnemyKind, type Tune } from "./balance";
-import { moveCircle, type Collider } from "./physics";
+import { forActors, moveCircle, type Collider } from "./physics";
 
 const geo = {
   sphere: new THREE.SphereGeometry(1, 8, 6),
@@ -420,7 +420,7 @@ function steer(e: Enemy, dirx: number, dirz: number, speed: number, dt: number, 
     dirz = dirz * 0.2 + sz;
   }
   const step = speed * dt;
-  const next = moveCircle(e.x, e.z, e.radius * 0.92, dirx * step, dirz * step, colliders);
+  const next = moveCircle(e.x, e.z, e.radius * 0.92, dirx * step, dirz * step, forActors(colliders));
   const moved = Math.hypot(next.x - e.x, next.z - e.z);
   if (moved < step * 0.2) {
     e.stuckT += dt;
@@ -492,15 +492,34 @@ function follow(e: Enemy, tx: number, tz: number, speed: number, dt: number, w: 
   }
   const wp = e.path[e.pathI];
   if (!wp) {
-    steer(e, tx - e.x, tz - e.z, speed, dt, w.colliders);
+    steer(e, tx - e.x, tz - e.z, speed, dt, forActors(w.colliders));
     return;
   }
   if (Math.hypot(wp.x - e.x, wp.z - e.z) < 0.5) {
     e.pathI += 1;
     return;
   }
-  steer(e, wp.x - e.x, wp.z - e.z, speed, dt, w.colliders);
+  steer(e, wp.x - e.x, wp.z - e.z, speed, dt, forActors(w.colliders));
   if (e.stuckT > 0.45) e.pathCd = 0;
+}
+
+function crossGate(e: Enemy, dt: number, w: SimWorld, goalX: number, goalZ: number): void {
+  const ax = e.inX - e.outX;
+  const az = e.inZ - e.outZ;
+  const span = Math.hypot(ax, az) || 1;
+  const ux = ax / span;
+  const uz = az / span;
+  const px = -uz;
+  const pz = ux;
+  const relx = e.x - e.outX;
+  const relz = e.z - e.outZ;
+  const lat = relx * px + relz * pz;
+  const cols = forActors(w.gapColliders);
+  if (Math.abs(lat) > 0.28) {
+    steer(e, -px * lat, -pz * lat, e.speed, dt, cols, false);
+    return;
+  }
+  steer(e, goalX - e.x, goalZ - e.z, e.speed, dt, cols, false);
 }
 
 function updateGate(e: Enemy, dt: number, w: SimWorld): void {
@@ -508,7 +527,7 @@ function updateGate(e: Enemy, dt: number, w: SimWorld): void {
   face(e, e.inX, e.inZ);
   if (e.state === "breach") {
     const d = Math.hypot(e.outX - e.x, e.outZ - e.z);
-    if (d > 0.55) steer(e, e.outX - e.x, e.outZ - e.z, e.speed, dt, w.gapColliders, false);
+    if (d > 0.55) crossGate(e, dt, w, e.outX, e.outZ);
     else if (boards <= 0) {
       e.state = "enter";
       e.pathCd = 0;
@@ -540,7 +559,7 @@ function updateGate(e: Enemy, dt: number, w: SimWorld): void {
   const d = Math.hypot(e.inX - e.x, e.inZ - e.z);
   const span = Math.hypot(e.inX - e.outX, e.inZ - e.outZ) || 1;
   const along = ((e.x - e.outX) * (e.inX - e.outX) + (e.z - e.outZ) * (e.inZ - e.outZ)) / span;
-  if (d > 0.7 && along < span * 0.72) steer(e, e.inX - e.x, e.inZ - e.z, e.speed, dt, w.gapColliders, false);
+  if (d > 0.7 && along < span * 0.82) crossGate(e, dt, w, e.inX, e.inZ);
   else if (d > 0.7) follow(e, e.inX, e.inZ, e.speed, dt, w);
   else {
     e.state = "chase";

@@ -10,22 +10,23 @@ export class AudioBus {
   private sfxVol = 1;
   private musicVol = 0.75;
   private scene: "menu" | "fight" | "off" = "off";
-  private tracks = new Map<string, AudioBuffer>();
-  private loading: Promise<void> | null = null;
-  private loopTimer = 0;
-  private loopToken = 0;
+  private unlocked = false;
+  private menuAudio: HTMLAudioElement | null = null;
+  private fightAudio: HTMLAudioElement | null = null;
+  private current: HTMLAudioElement | null = null;
 
   unlock(): void {
+    this.unlocked = true;
     const ctx = this.ensure();
-    const resume = ctx.state === "suspended" ? ctx.resume() : Promise.resolve();
-    void resume.then(() => this.restartMusic());
+    if (ctx.state === "suspended") void ctx.resume();
+    this.playCurrent();
   }
 
   setMuted(on: boolean): void {
     this.muted = on;
     this.applyGains();
-    if (on) this.stopMusic();
-    else this.restartMusic();
+    if (on) this.pauseAll();
+    else this.playCurrent();
   }
 
   setSfxVolume(v: number): void {
@@ -36,20 +37,18 @@ export class AudioBus {
   setMusicVolume(v: number): void {
     this.musicVol = Math.max(0, Math.min(1, v));
     this.applyGains();
-    if (this.musicVol <= 0.01) this.stopMusic();
-    else if (this.loopTimer === 0) this.restartMusic();
+    if (this.musicVol <= 0.01) this.pauseAll();
+    else this.playCurrent();
   }
 
   setScene(scene: "menu" | "fight" | "off"): void {
-    if (this.scene === scene) return;
     this.scene = scene;
-    this.restartMusic();
+    this.playCurrent();
   }
 
   drive(): void {
-    if (!this.ctx || this.ctx.state !== "running") return;
-    if (this.muted || this.scene === "off" || this.musicVol <= 0.01 || this.loading) return;
-    if (this.loopTimer === 0) this.restartMusic();
+    if (!this.unlocked || this.muted || this.scene === "off" || this.musicVol <= 0.01) return;
+    if (!this.current || this.current.paused) this.playCurrent();
   }
 
   private applyGains(): void {
@@ -82,64 +81,36 @@ export class AudioBus {
     return this.ctx;
   }
 
-  private stopMusic(): void {
-    this.loopToken += 1;
-    window.clearTimeout(this.loopTimer);
-    this.loopTimer = 0;
+  private element(which: "menu" | "fight"): HTMLAudioElement {
+    const ready = which === "menu" ? this.menuAudio : this.fightAudio;
+    if (ready) return ready;
+    const el = new Audio(which === "menu" ? "./music/menu.m4a" : "./music/fight.m4a");
+    el.loop = true;
+    el.preload = "auto";
+    el.setAttribute("playsinline", "true");
+    if (which === "menu") this.menuAudio = el;
+    else this.fightAudio = el;
+    return el;
   }
 
-  private restartMusic(): void {
-    this.stopMusic();
-    if (!this.ctx || !this.musicGain || this.scene === "off" || this.muted || this.musicVol <= 0.01) return;
-    if (this.ctx.state !== "running") return;
-    const cached = this.tracks.get(this.scene);
-    if (!cached) {
-      void this.ensureTracks().then(() => this.restartMusic());
+  private pauseAll(): void {
+    this.menuAudio?.pause();
+    this.fightAudio?.pause();
+    this.current = null;
+  }
+
+  private playCurrent(): void {
+    if (!this.unlocked || this.scene === "off" || this.muted || this.musicVol <= 0.01) {
+      this.pauseAll();
       return;
     }
-    this.scheduleLoop(cached, this.ctx.currentTime + 0.05, this.loopToken);
-  }
-
-  private ensureTracks(): Promise<void> {
-    if (this.tracks.size >= 2) return Promise.resolve();
-    if (this.loading) return this.loading;
-    this.loading = (async () => {
-      const ctx = this.ensure();
-      for (const [name, url] of [
-        ["menu", "./music/menu.mp3"],
-        ["fight", "./music/fight.mp3"],
-      ] as const) {
-        if (this.tracks.has(name)) continue;
-        const res = await fetch(url);
-        if (!res.ok) continue;
-        const raw = await res.arrayBuffer();
-        const audio = await ctx.decodeAudioData(raw.slice(0));
-        this.tracks.set(name, audio);
-      }
-    })().finally(() => {
-      this.loading = null;
-    });
-    return this.loading;
-  }
-
-  private scheduleLoop(buf: AudioBuffer, when: number, token: number): void {
-    if (token !== this.loopToken || !this.ctx || !this.musicGain) return;
-    const fade = 0.16;
-    const src = this.ctx.createBufferSource();
-    const g = this.ctx.createGain();
-    src.buffer = buf;
-    const end = when + buf.duration;
-    g.gain.setValueAtTime(0.0001, when);
-    g.gain.exponentialRampToValueAtTime(1, when + fade);
-    g.gain.setValueAtTime(1, Math.max(when + fade + 0.01, end - fade));
-    g.gain.exponentialRampToValueAtTime(0.0001, end);
-    src.connect(g);
-    g.connect(this.musicGain);
-    src.start(when);
-    src.stop(end + 0.02);
-    const next = end - fade;
-    const wait = Math.max(0, (next - this.ctx.currentTime) * 1000);
-    this.loopTimer = window.setTimeout(() => this.scheduleLoop(buf, next, token), wait);
+    const next = this.element(this.scene === "fight" ? "fight" : "menu");
+    const other = this.scene === "fight" ? this.menuAudio : this.fightAudio;
+    if (other && other !== next) other.pause();
+    next.volume = Math.max(0, Math.min(1, this.musicVol * 0.62));
+    this.current = next;
+    const pending = next.play();
+    if (pending) pending.catch(() => undefined);
   }
 
   private envGain(duration: number, peak: number, attack = 0.005): GainNode {

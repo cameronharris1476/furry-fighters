@@ -1,6 +1,10 @@
 export type Collider =
-  | { type: "aabb"; minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number }
-  | { type: "circle"; x: number; z: number; r: number; minY: number; maxY: number };
+  | { type: "aabb"; minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number; playerOnly?: boolean }
+  | { type: "circle"; x: number; z: number; r: number; minY: number; maxY: number; playerOnly?: boolean };
+
+export function forActors(colliders: Collider[]): Collider[] {
+  return colliders.filter((c) => !c.playerOnly);
+}
 
 export function overlaps(x: number, z: number, rad: number, colliders: Collider[]): boolean {
   for (const c of colliders) {

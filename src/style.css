@@ -182,7 +182,7 @@ button { touch-action: manipulation; }
 .maps { display: flex; gap: 10px; min-width: 0; max-height: 168px; }
 #mates {
   position: absolute;
-  top: calc(34px + env(safe-area-inset-top));
+  top: 40px;
   left: 10px;
   right: 132px;
   z-index: 6;
@@ -222,7 +222,7 @@ button { touch-action: manipulation; }
 .map-card.club { background: linear-gradient(180deg, #ffd0ea, #d7b6ff); }
 .map-card.club .swatch { background: linear-gradient(90deg, #ff3d8a, #39e7ff, #d6ff4a); }
 
-#hud { display: none; position: fixed; inset: 0; z-index: 5; pointer-events: none; }
+#hud { display: none; position: fixed; inset: 0; z-index: 5; pointer-events: none; box-sizing: border-box; }
 #hud.on { display: block; }
 #slowtint {
   position: absolute;
@@ -259,15 +259,26 @@ button { touch-action: manipulation; }
   pointer-events: none;
 }
 #hurt-dir.on { opacity: 1; }
+#safe-probe {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  visibility: hidden;
+  pointer-events: none;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
 #topbar {
   position: absolute;
-  top: calc(8px + env(safe-area-inset-top));
-  left: calc(10px + env(safe-area-inset-left));
-  right: calc(10px + env(safe-area-inset-right));
+  top: 6px;
+  left: 8px;
+  right: 8px;
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   align-items: center;
-  height: 32px;
+  min-height: 32px;
   font-size: 13px;
   font-weight: 800;
   text-shadow: 0 1px 0 #000;
@@ -297,8 +308,8 @@ button { touch-action: manipulation; }
 }
 #gun-pips {
   position: absolute;
-  top: calc(42px + env(safe-area-inset-top));
-  left: calc(10px + env(safe-area-inset-left));
+  top: 42px;
+  left: 8px;
   display: flex;
   gap: 4px;
 }
@@ -312,21 +323,37 @@ button { touch-action: manipulation; }
   background: rgba(20, 12, 24, 0.55);
 }
 #gun-pips i.on { background: var(--amber); color: #1a1020; }
-#tally {
+#scoreboard {
   position: absolute;
-  left: calc(12px + env(safe-area-inset-left));
-  bottom: calc(18px + env(safe-area-inset-bottom));
+  top: 46px;
+  left: 8px;
+  z-index: 6;
+  padding: 6px;
+  border-radius: 12px;
+  background: rgba(12, 8, 16, 0.55);
+  pointer-events: none;
+}
+#scoreboard[hidden] { display: none; }
+#tally {
+  display: block;
   width: 150px;
   height: 56px;
   pointer-events: none;
-  opacity: 0.92;
-  filter: drop-shadow(0 1px 0 #000);
 }
-body.touch-ui #tally { bottom: calc(148px + env(safe-area-inset-bottom)); }
+#btn-score {
+  pointer-events: auto;
+  border: 0;
+  background: rgba(20, 12, 24, 0.55);
+  color: var(--cream);
+  border-radius: 8px;
+  font-weight: 800;
+  font-size: 11px;
+  padding: 4px 6px;
+}
 #next-round {
   display: none;
   position: absolute;
-  top: calc(46px + env(safe-area-inset-top));
+  top: 46px;
   left: 50%;
   transform: translateX(-50%);
   font-weight: 900;
@@ -371,7 +398,7 @@ button#revive:not([hidden]) { display: inline-flex; }
 }
 #bleed {
   position: absolute;
-  top: calc(78px + env(safe-area-inset-top));
+  top: 72px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 7;
@@ -413,7 +440,7 @@ button#revive:not([hidden]) { display: inline-flex; }
 #btn-share { background: transparent; color: #f3e2c8; box-shadow: none; text-decoration: underline; padding: 6px 4px; }
 #bossbar {
   position: absolute;
-  top: calc(64px + env(safe-area-inset-top));
+  top: 64px;
   left: 50%;
   transform: translateX(-50%);
   width: min(420px, 58vw);
@@ -462,8 +489,8 @@ button#revive:not([hidden]) { display: inline-flex; }
 }
 #toasts {
   position: absolute;
-  left: calc(12px + env(safe-area-inset-left));
-  top: calc(78px + env(safe-area-inset-top));
+  left: 12px;
+  top: 72px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -491,7 +518,7 @@ button#revive:not([hidden]) { display: inline-flex; }
 #intermission {
   display: none;
   position: absolute;
-  top: calc(78px + env(safe-area-inset-top));
+  top: 72px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 6;
@@ -548,8 +575,8 @@ body.touch-ui #btn-fire { display: block; }
 }
 #cluster {
   position: absolute;
-  right: calc(18px + env(safe-area-inset-right));
-  bottom: calc(158px + env(safe-area-inset-bottom));
+  right: 10px;
+  bottom: 10px;
   z-index: 6;
   pointer-events: auto;
   display: none;
@@ -621,10 +648,10 @@ body.touch-ui #cluster { display: flex; flex-direction: row-reverse; align-items
 #chat-badge[hidden] { display: none; }
 #chat {
   position: absolute;
-  left: calc(12px + env(safe-area-inset-left));
-  top: 28%;
-  bottom: calc(74px + env(safe-area-inset-bottom));
-  width: min(280px, 46vw);
+  left: 8px;
+  bottom: 8px;
+  width: min(280px, 52vw);
+  max-height: min(46vh, 240px);
   z-index: 8;
   display: flex;
   flex-direction: column;
@@ -674,8 +701,9 @@ body.touch-ui #cluster { display: flex; flex-direction: row-reverse; align-items
 }
 #chat-blip {
   position: absolute;
-  left: calc(12px + env(safe-area-inset-left));
-  top: 46%;
+  left: 8px;
+  bottom: 64px;
+  top: auto;
   margin: 0;
   max-width: min(260px, 50vw);
   padding: 6px 8px;

@@ -408,6 +408,14 @@ function swamp(): MapRuntime {
   plank(20, -8, 4.2, 16);
   plank(-20, 16, 14, 4.2);
   plank(20, -16, 12, 4.2);
+  plank(0, 16, 40, 3.4);
+  plank(0, -16, 40, 3.4);
+  plank(16, 0, 3.4, 30);
+  plank(-16, 0, 3.4, 30);
+  addBox(d, 0x6d5a3c, 11, 0.07, -6.4, 9, 0.1, 2.4);
+  addBox(d, 0x6d5a3c, -11, 0.07, 7.2, 9, 0.1, 2.4);
+  addBox(d, 0x5c4a32, 12, 0.07, 8.6, 7, 0.1, 2.2);
+  addBox(d, 0x5c4a32, -12, 0.07, -7.6, 7, 0.1, 2.2);
   for (let i = -8; i <= 8; i += 4) {
     if (Math.abs(i) < 2) continue;
     addBox(d, 0x5c4a38, i, 0.45, 2.15, 0.12, 0.55, 0.12);
@@ -434,6 +442,14 @@ function swamp(): MapRuntime {
   solid(d, 0x243028, 0, 31.2, 60, 0.7, 1.8);
   solid(d, 0x243028, -31.2, 0, 0.7, 64, 1.8);
   solid(d, 0x243028, 31.2, 0, 0.7, 64, 1.8);
+  const deep = (x: number, z: number, w: number, depth: number) => {
+    d.colliders.push({ type: "aabb", minX: x - w / 2, maxX: x + w / 2, minY: 0, maxY: 1.1, minZ: z - depth / 2, maxZ: z + depth / 2 });
+    addBox(d, 0x102820, x, 0.03, z, w, 0.05, depth);
+  };
+  deep(11, -10, 7.2, 5.4);
+  deep(-11, 11, 7.2, 5.2);
+  deep(13, 13, 5.4, 4.6);
+  deep(-13, -12, 5.6, 4.8);
   solid(d, 0x6a5340, -14, 4, 2.4, 0.6, 0.45);
   solid(d, 0x6d5842, 6, -6, 2.6, 0.55, 0.85);
   solid(d, 0x5c4a38, -6, 7, 0.55, 2.8, 0.85);
@@ -477,6 +493,14 @@ function swamp(): MapRuntime {
   const onB = (x: number, z: number) => x > -14.4 && x < -8 && z > -12.7 && z < -7.3;
   const onWest = (x: number, z: number) => x > -22.2 && x < -17.8 && z > -1.2 && z < 17.2;
   const onEast = (x: number, z: number) => x > 17.8 && x < 22.2 && z > -16.2 && z < -0.2;
+  const onLoop = (x: number, z: number) =>
+    (Math.abs(z - 16) < 1.9 && Math.abs(x) < 21) ||
+    (Math.abs(z + 16) < 1.9 && Math.abs(x) < 21) ||
+    (Math.abs(x - 16) < 1.9 && Math.abs(z) < 16) ||
+    (Math.abs(x + 16) < 1.9 && Math.abs(z) < 16);
+  const nearWall = (x: number, z: number) =>
+    (Math.abs(x) > 21 && Math.abs(x) < 27.4 && Math.abs(z) < 26.6) ||
+    (Math.abs(z) > 21 && Math.abs(z) < 27.4 && Math.abs(x) < 26.6);
   return {
     id: "swamp",
     group: d.group,
@@ -494,7 +518,7 @@ function swamp(): MapRuntime {
     bossSpawn: { x: 0, z: 0 },
     shop: { x: 11, z: 10.5 },
     start: { x: 0, z: -6, yaw: Math.PI },
-    slowAt: (x, z) => !(onPier(x, z) || onCross(x, z) || onA(x, z) || onB(x, z) || onWest(x, z) || onEast(x, z)),
+    slowAt: (x, z) => !(onPier(x, z) || onCross(x, z) || onA(x, z) || onB(x, z) || onWest(x, z) || onEast(x, z) || onLoop(x, z) || nearWall(x, z)),
     update: (t) => {
       waterMat.uniforms.uTime.value = t;
     },
@@ -601,6 +625,9 @@ function club(reducedMotion: boolean): MapRuntime {
   neon(d.group, 0x39e7ff, -15.9, 2.2, 0, 0.12, 0.12, 8);
   neon(d.group, 0xd6ff4a, 15.9, 1.8, -2, 0.12, 0.12, 6);
   neon(d.group, 0xffc14d, 0, 3.4, 15.9, 6, 0.1, 0.1);
+  neon(d.group, 0xff3d8a, -8, 3.6, -8, 3.2, 0.08, 0.08);
+  neon(d.group, 0x39e7ff, 8, 3.5, 8, 0.08, 0.08, 3.2);
+  neon(d.group, 0xd6ff4a, 0, 3.8, 0, 2.4, 0.08, 0.08);
 
   finish(d);
   d.group.add(skyDome(0x2a1848, 0x07060e));
@@ -615,7 +642,13 @@ function club(reducedMotion: boolean): MapRuntime {
   amber.position.set(12.2, 2, -11.2);
   const strobe = new THREE.PointLight(0xffffff, 8, 20, 2);
   strobe.position.set(0, 3.6, 0);
-  d.group.add(hemi, dim, pink, cyan, amber, strobe);
+  const sweepA = new THREE.SpotLight(0xff4fa3, 22, 24, Math.PI / 6, 0.45, 1);
+  sweepA.position.set(-4, 4.4, -2);
+  sweepA.target.position.set(0, 0, 0);
+  const sweepB = new THREE.SpotLight(0x3de7ff, 20, 24, Math.PI / 6, 0.45, 1);
+  sweepB.position.set(4, 4.4, 2);
+  sweepB.target.position.set(0, 0, 2);
+  d.group.add(hemi, dim, pink, cyan, amber, strobe, sweepA, sweepA.target, sweepB, sweepB.target);
 
   return {
     id: "club",
@@ -642,6 +675,11 @@ function club(reducedMotion: boolean): MapRuntime {
         strobe.intensity = pulse > 0.82 ? 48 : 6;
         pink.intensity = 28 + Math.sin(t * 2.1) * 10;
         cyan.intensity = 26 + Math.sin(t * 1.7 + 1) * 8;
+        const a = t * 0.7;
+        sweepA.target.position.set(Math.cos(a) * 6, 0, Math.sin(a) * 6);
+        sweepB.target.position.set(Math.cos(a + 2) * 6, 0, Math.sin(a + 1.4) * 5);
+        sweepA.position.set(Math.cos(a) * 3, 4.4, Math.sin(a) * 3);
+        sweepB.position.set(Math.cos(a + 2.2) * 3, 4.2, Math.sin(a + 2.2) * 3);
       }
     },
     background: 0x120818,
@@ -674,7 +712,7 @@ export function disposeMap(map: MapRuntime): void {
 }
 
 function sealBox(x: number, z: number, w: number, depth: number): Collider {
-  return { type: "aabb", minX: x - w / 2, maxX: x + w / 2, minY: 0, maxY: 2.8, minZ: z - depth / 2, maxZ: z + depth / 2 };
+  return { type: "aabb", playerOnly: true, minX: x - w / 2, maxX: x + w / 2, minY: 0, maxY: 2.8, minZ: z - depth / 2, maxZ: z + depth / 2 };
 }
 
 export function playerSeals(w: WindowDef): Collider[] {

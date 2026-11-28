@@ -144,6 +144,12 @@ export class Hud {
     document.getElementById("btn-settings-close")?.addEventListener("click", () => {
       document.getElementById("settings")?.classList.remove("on");
     });
+    document.getElementById("btn-score")?.addEventListener("click", () => {
+      const panel = document.getElementById("scoreboard");
+      if (!panel) return;
+      panel.hidden = !panel.hidden;
+      this.tallyWave = -1;
+    });
     document.getElementById("btn-chat")?.addEventListener("click", () => this.hooks.onChatToggle());
     document.getElementById("chat-form")?.addEventListener("submit", (e) => {
       e.preventDefault();
@@ -599,6 +605,40 @@ export class Hud {
 
   syncTally(wave: number): void {
     this.drawTally(wave);
+  }
+
+  layout(): void {
+    const hud = document.getElementById("hud");
+    const probe = document.getElementById("safe-probe");
+    if (!hud) return;
+    const vv = window.visualViewport;
+    const top = vv ? vv.offsetTop : 0;
+    const left = vv ? vv.offsetLeft : 0;
+    const width = vv ? vv.width : window.innerWidth;
+    const height = vv ? vv.height : window.innerHeight;
+    hud.style.top = `${top}px`;
+    hud.style.left = `${left}px`;
+    hud.style.width = `${Math.max(1, width)}px`;
+    hud.style.height = `${Math.max(1, height)}px`;
+    hud.style.right = "auto";
+    hud.style.bottom = "auto";
+    const pad = probe ? getComputedStyle(probe) : null;
+    const edge = (side: string) => {
+      const n = pad ? Number.parseFloat(pad.getPropertyValue(`padding-${side}`)) : 0;
+      return Number.isFinite(n) ? n : 0;
+    };
+    hud.style.padding = `${edge("top")}px ${edge("right")}px ${edge("bottom")}px ${edge("left")}px`;
+    const cluster = document.getElementById("cluster");
+    if (cluster) {
+      const box = hud.getBoundingClientRect();
+      const fire = document.getElementById("btn-fire");
+      const target = fire && getComputedStyle(fire).display !== "none" ? fire : cluster;
+      const rect = target.getBoundingClientRect();
+      if (rect.width > 0 && (rect.right > box.right - 4 || rect.bottom > box.bottom - 4 || rect.top < box.top + 4 || rect.left < box.left + 4)) {
+        cluster.style.right = "8px";
+        cluster.style.bottom = "8px";
+      }
+    }
   }
 
   private tallyWave = -1;

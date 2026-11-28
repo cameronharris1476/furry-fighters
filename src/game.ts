@@ -45,7 +45,7 @@ import { buildMap, disposeMap, pushFromSeals, playerSeals, type MapRuntime, type
 import { buildNav, findPath, type NavGrid } from "./nav";
 import { resolveQuality } from "./quality";
 import { Session, inviteBody, smsInvite, type AbilityPacket, type EnemySnap, type ShotPacket, type WorldSnap } from "./net";
-import { firstWall, moveCircle, overlaps, raySphere, type Collider } from "./physics";
+import { firstWall, forActors, moveCircle, overlaps, raySphere, type Collider } from "./physics";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
@@ -323,7 +323,15 @@ export class Game {
     this.setMusicVolume(Number.isFinite(music) ? music : 0.75);
     this.setSfxVolume(Number.isFinite(sfx) ? sfx : 1);
     this.resize();
-    window.addEventListener("resize", () => this.resize());
+    const relayout = () => this.resize();
+    window.addEventListener("resize", relayout);
+    window.addEventListener("orientationchange", () => {
+      relayout();
+      window.setTimeout(relayout, 80);
+      window.setTimeout(relayout, 400);
+    });
+    window.visualViewport?.addEventListener("resize", relayout);
+    window.visualViewport?.addEventListener("scroll", relayout);
   }
 
   start(): void {
@@ -382,6 +390,7 @@ export class Game {
     this.phase = "countdown";
     this.countT = opts?.instant ? 0 : 1.6;
     this.hud.banner("GET READY");
+    this.hud.layout();
     this.audio.setScene("fight");
     if (opts?.difficulty) this.difficulty = opts.difficulty;
     else if (this.session.role !== "client") this.difficulty = readDifficulty();
@@ -492,7 +501,7 @@ export class Game {
     p.z = kb.z;
 
     const mv = this.input.pollMove();
-    const water = this.map?.slowAt(p.x, p.z) ? 0.62 : 1;
+    const water = this.map?.slowAt(p.x, p.z) ? 0.42 : 1;
     const debuff = p.slowDebuff > 0 ? 0.55 : 1;
     const speed = moveSpeed(this.build) * water * debuff;
     let moving = false;
@@ -854,10 +863,19 @@ export class Game {
           const push = (min - d) * 0.5;
           dx /= d;
           dz /= d;
-          a.x -= dx * push;
-          a.z -= dz * push;
-          b.x += dx * push;
-          b.z += dz * push;
+          const cols = this.map?.colliders ?? [];
+          const ax = a.x - dx * push;
+          const az = a.z - dz * push;
+          const bx = b.x + dx * push;
+          const bz = b.z + dz * push;
+          if (!overlaps(ax, az, a.radius * 0.7, cols)) {
+            a.x = ax;
+            a.z = az;
+          }
+          if (!overlaps(bx, bz, b.radius * 0.7, cols)) {
+            b.x = bx;
+            b.z = bz;
+          }
         }
       }
     }
@@ -1184,7 +1202,7 @@ export class Game {
       playerZ: target.z,
       time: this.time,
       colliders: this.worldColliders(),
-      gapColliders: this.map?.colliders ?? [],
+      gapColliders: forActors(this.map?.colliders ?? []),
       damagePlayer: (amount: number, kx: number, kz: number) => this.hurtBody(target.id, amount, kx, kz),
       slowPlayer: (seconds: number) => {
         if (target.id === "host") this.player.slowDebuff = Math.max(this.player.slowDebuff, seconds);
@@ -2061,7 +2079,7 @@ export class Game {
 
   private worldColliders(): Collider[] {
     const extra = this.windows.filter((w) => w.boards > 0).map((w) => w.blocker);
-    return [...(this.map?.colliders ?? []), ...extra];
+    return forActors([...(this.map?.colliders ?? []), ...extra]);
   }
 
   private playerColliders(): Collider[] {
@@ -2121,7 +2139,7 @@ export class Game {
       return;
     }
     const b = this.map.bounds;
-    this.nav = buildNav(this.worldColliders(), b.minX, b.maxX, b.minZ, b.maxZ, 0.9, 0.46);
+    this.nav = buildNav(forActors(this.worldColliders()), b.minX, b.maxX, b.minZ, b.maxZ, 0.9, 0.46);
   }
 
   private pickGate(): LiveWindow {
@@ -2797,6 +2815,7 @@ export class Game {
       this.composer.setPixelRatio(dpr);
       this.composer.setSize(w, h);
     }
+    this.hud.layout();
   }
 
   toggleMute(): void {
