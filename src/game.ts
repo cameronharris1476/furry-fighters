@@ -91,10 +91,11 @@ function scorchTexture(): THREE.CanvasTexture {
   canvas.height = 64;
   const g = canvas.getContext("2d");
   if (g) {
-    const shade = g.createRadialGradient(32, 32, 2, 32, 32, 30);
-    shade.addColorStop(0, "rgba(18,16,14,0.95)");
-    shade.addColorStop(0.45, "rgba(28,26,24,0.55)");
-    shade.addColorStop(1, "rgba(18,16,14,0)");
+    const shade = g.createRadialGradient(32, 32, 1, 32, 32, 30);
+    shade.addColorStop(0, "rgba(42, 32, 26, 1)");
+    shade.addColorStop(0.34, "rgba(36, 28, 22, 0.55)");
+    shade.addColorStop(0.7, "rgba(32, 24, 20, 0.12)");
+    shade.addColorStop(1, "rgba(32, 24, 20, 0)");
     g.fillStyle = shade;
     g.fillRect(0, 0, 64, 64);
   }
@@ -173,6 +174,8 @@ const _origin = new THREE.Vector3();
 const _muzzle = new THREE.Vector3();
 const _muzzleForward = new THREE.Vector3();
 const _impact = new THREE.Vector3();
+const _decalN = new THREE.Vector3();
+const _decalZ = new THREE.Vector3(0, 0, 1);
 const _tan = new THREE.Vector3();
 const _bit = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
@@ -400,6 +403,7 @@ export class Game {
   private reduced: boolean;
   private sampleRT: THREE.WebGLRenderTarget | null = null;
   private pebble = new THREE.SphereGeometry(0.14, 6, 5);
+  private scorchGeo = new THREE.CircleGeometry(0.042, 16);
   private coinGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.06, 8);
   private coinMat = new THREE.MeshLambertMaterial({ color: 0xffc14d, emissive: 0x6a4510, emissiveIntensity: 0.45 });
   private ringGeo = new THREE.RingGeometry(0.82, 1, 28);
@@ -2041,17 +2045,19 @@ export class Game {
       if (this.impacts.length < 48) {
         const mat = new THREE.MeshBasicMaterial({
           map: SCORCH,
-          color: 0x1a1816,
+          color: 0xffffff,
           transparent: true,
-          opacity: 0.62,
+          opacity: 0.46,
           depthWrite: false,
+          fog: false,
+          side: THREE.DoubleSide,
           polygonOffset: true,
-          polygonOffsetFactor: -2,
-          polygonOffsetUnits: -2,
+          polygonOffsetFactor: -4,
+          polygonOffsetUnits: -4,
         });
-        const mesh = new THREE.Mesh(new THREE.CircleGeometry(0.045, 12), mat);
+        const mesh = new THREE.Mesh(this.scorchGeo, mat);
         mesh.visible = false;
-        mesh.renderOrder = 2;
+        mesh.renderOrder = 3;
         this.scene.add(mesh);
         slot = { mesh, mat, life: 0 };
         this.impacts.push(slot);
@@ -2059,20 +2065,22 @@ export class Game {
         slot = this.impacts.reduce((oldest, mark) => (mark.life < oldest.life ? mark : oldest));
       }
     }
-    slot.life = 9;
-    slot.mat.opacity = 0.62;
+    slot.life = 8;
+    slot.mat.opacity = 0.46;
     slot.mesh.visible = true;
-    slot.mesh.position.set(x - dir.x * 0.02, y - dir.y * 0.02, z - dir.z * 0.02);
-    slot.mesh.lookAt(x - dir.x * 2, y - dir.y * 2, z - dir.z * 2);
-    this.burst(x, y, z, 0x6a5e52, 3);
+    _decalN.copy(dir);
+    if (_decalN.lengthSq() < 1e-8) _decalN.set(0, 0, -1);
+    _decalN.normalize();
+    slot.mesh.position.set(x, y, z).addScaledVector(_decalN, -0.012);
+    _decalN.negate();
+    slot.mesh.quaternion.setFromUnitVectors(_decalZ, _decalN);
   }
 
   private tickImpacts(dt: number): void {
     for (const mark of this.impacts) {
       if (mark.life <= 0) continue;
       mark.life -= dt;
-      const fade = mark.life < 2.2 ? Math.max(0, mark.life / 2.2) : 1;
-      mark.mat.opacity = 0.62 * fade;
+      mark.mat.opacity = 0.46 * Math.max(0, mark.life / 8);
       if (mark.life <= 0) mark.mesh.visible = false;
     }
   }
@@ -2147,14 +2155,16 @@ export class Game {
     this.scene.background = new THREE.Color(0x241430);
     this.scene.fog = new THREE.Fog(0x241430, 8, 22);
     const g = new THREE.Group();
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(6.5, 24), new THREE.MeshLambertMaterial({ color: 0xe6c48a }));
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(2.35, 24), new THREE.MeshLambertMaterial({ color: 0xe6c48a }));
     floor.rotation.x = -Math.PI / 2;
+    floor.position.set(7.15, 0, 0.05);
     floor.userData.disposable = true;
     g.add(floor);
     this.menuFolk = FOLK.map((look, i) => {
       const rig = buildFolk(look.id);
       const span = (FOLK.length - 1) * 0.72;
-      rig.group.position.set(4.55 - span / 2 + i * 0.72, 0, 0.15);
+      rig.group.position.set(7.15 - span / 2 + i * 0.72, 0, 0.05);
+      rig.group.rotation.y = -0.85;
       g.add(rig.group);
       return rig;
     });
@@ -2164,15 +2174,15 @@ export class Game {
     g.add(hemi, sun);
     this.scene.add(g);
     this.menuGroup = g;
-    this.camera.position.set(4.55, 1.55, 4.35);
-    this.camera.lookAt(4.55, 0.95, 0);
+    this.camera.position.set(3.7, 1.55, 4.4);
+    this.camera.lookAt(6.2, -0.55, 0);
   }
 
   private animateMenu(dt: number): void {
     this.time += dt;
-    for (const rig of this.menuFolk) poseFolk(rig, this.time + rig.group.position.x, { moving: true, airborne: false, down: false });
-    this.camera.position.set(4.55 + Math.sin(this.time * 0.25) * 0.06, 1.55, 4.35);
-    this.camera.lookAt(4.55, 0.95, 0);
+    for (const rig of this.menuFolk) poseFolk(rig, this.time + rig.group.position.x, { moving: false, airborne: false, down: false });
+    this.camera.position.set(3.7 + Math.sin(this.time * 0.25) * 0.03, 1.55, 4.4);
+    this.camera.lookAt(6.2, -0.55, 0);
   }
 
   private clearWorld(): void {

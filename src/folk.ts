@@ -22,11 +22,11 @@ export interface FolkLook {
 
 export const FOLK: FolkLook[] = [
   { id: "dale", name: "Dale", blurb: "Fox, cap, flannel", tag: "#ffb703", skin: 0xe07a32, hair: 0xf2efe6, shirt: 0xc4452d, pants: 0x2c4c7a, boots: 0x5a3a24, hat: 0xb4332a, extra: 0xf4efe6, ears: "point", tail: "bush", build: 1 },
-  { id: "rusty", name: "Rusty", blurb: "Hound, overalls", tag: "#7dff6a", skin: 0xc47a45, hair: 0x6a3e22, shirt: 0x3a6ea5, pants: 0x24558f, boots: 0x4a3424, hat: 0x6a3e22, extra: 0xc9a227, ears: "floppy", tail: "short", build: 0.94 },
-  { id: "boone", name: "Boone", blurb: "Bear, camo, beard", tag: "#c4a35a", skin: 0x6b4632, hair: 0x3a2418, shirt: 0x4f6b3a, pants: 0x3d4a2e, boots: 0x2a241c, hat: 0x556b3c, extra: 0x4a3428, ears: "round", tail: "stub", build: 1.08 },
-  { id: "wyatt", name: "Wyatt", blurb: "Coyote, hat, shades", tag: "#5ec8ff", skin: 0xc4a06a, hair: 0x2a1c14, shirt: 0x3d5f8a, pants: 0x6b4a32, boots: 0x3a2418, hat: 0xc4a574, extra: 0x1a1a1a, ears: "point", tail: "short", build: 1.04 },
-  { id: "juniper", name: "Juniper", blurb: "Rabbit, long ears, vest", tag: "#ff8ad4", skin: 0xf3e6d4, hair: 0xffd0dc, shirt: 0x3e8f6a, pants: 0x6b4a62, boots: 0x8a5a6a, hat: 0xffb7c8, extra: 0xfff6ea, ears: "long", tail: "puff", build: 0.9 },
-  { id: "cinder", name: "Cinder", blurb: "Wolf, bandana, gold eyes", tag: "#ff5a3c", skin: 0x3a3a42, hair: 0x1c1c22, shirt: 0x8a2430, pants: 0x2a2a30, boots: 0x141418, hat: 0xc9a227, extra: 0xf0c14a, ears: "point", tail: "bush", build: 1.05 },
+  { id: "rusty", name: "Rusty", blurb: "Hound, overalls", tag: "#7dff6a", skin: 0x8a5a32, hair: 0x4a2c18, shirt: 0x3a6ea5, pants: 0x24558f, boots: 0x4a3424, hat: 0x6a3e22, extra: 0xf4efe4, ears: "floppy", tail: "short", build: 0.98 },
+  { id: "boone", name: "Boone", blurb: "Bear, camo, beard", tag: "#c4a35a", skin: 0x6b4632, hair: 0x3a2418, shirt: 0x4f6b3a, pants: 0x3d4a2e, boots: 0x2a241c, hat: 0x556b3c, extra: 0x3a2418, ears: "round", tail: "stub", build: 1.14 },
+  { id: "wyatt", name: "Wyatt", blurb: "Coyote, hat, shades", tag: "#5ec8ff", skin: 0xc4a06a, hair: 0x2a1c14, shirt: 0x3d5f8a, pants: 0x6b4a32, boots: 0x3a2418, hat: 0xc4a574, extra: 0x1a1a1a, ears: "point", tail: "short", build: 1.02 },
+  { id: "juniper", name: "Juniper", blurb: "Rabbit, long ears, vest", tag: "#ff8ad4", skin: 0xf3e6d4, hair: 0xffd0dc, shirt: 0x3e8f6a, pants: 0x6b4a62, boots: 0x8a5a6a, hat: 0xffb7c8, extra: 0xfff6ea, ears: "long", tail: "puff", build: 0.86 },
+  { id: "cinder", name: "Cinder", blurb: "Wolf, bandana, gold eyes", tag: "#ff5a3c", skin: 0x4a4a52, hair: 0x1c1c22, shirt: 0x8a2430, pants: 0x2a2a30, boots: 0x141418, hat: 0xc9a227, extra: 0xf0c14a, ears: "point", tail: "bush", build: 1 },
 ];
 
 export function folkById(id: string | null | undefined): FolkLook {
@@ -74,55 +74,124 @@ export interface FolkRig {
   };
 }
 
+function boneUnit(bone: THREE.Object3D): number {
+  bone.updateWorldMatrix(true, false);
+  const scale = new THREE.Vector3();
+  bone.getWorldScale(scale);
+  return 1 / (Math.abs(scale.y) || 1);
+}
+
+function put(
+  parent: THREE.Object3D,
+  geo: THREE.BufferGeometry,
+  color: number,
+  x: number,
+  y: number,
+  z: number,
+  sx: number,
+  sy: number,
+  sz: number,
+  unit: number,
+): THREE.Mesh {
+  const piece = new THREE.Mesh(geo, mat(color));
+  piece.position.set(x * unit, y * unit, z * unit);
+  piece.scale.set(Math.max(0.001, sx) * unit, Math.max(0.001, sy) * unit, Math.max(0.001, sz) * unit);
+  piece.castShadow = true;
+  piece.frustumCulled = false;
+  parent.add(piece);
+  return piece;
+}
+
 function adorn(model: THREE.Object3D, look: FolkLook): void {
+  model.traverse((obj) => {
+    if (obj.name === "Farmer_Head") obj.visible = false;
+  });
   const head = model.getObjectByName("Head");
-  const hips = model.getObjectByName("Hips") ?? model;
+  const hips = model.getObjectByName("Hips");
+  const chest = model.getObjectByName("Chest") ?? model.getObjectByName("Torso");
+  const neck = model.getObjectByName("Neck");
   if (head) {
-    const placeEar = (x: number, flip: number) => {
+    const u = boneUnit(head);
+    const fur = look.skin;
+    const pale = look.id === "juniper" ? 0xfff6ea : look.id === "rusty" ? 0xf4efe4 : 0xf7f1e8;
+    const snout =
+      look.id === "boone" ? 0.07 : look.id === "juniper" ? 0.05 : look.id === "cinder" ? 0.15 : look.id === "wyatt" ? 0.145 : 0.13;
+    const skull = look.id === "boone" ? 0.135 : look.id === "juniper" ? 0.09 : look.id === "cinder" ? 0.115 : 0.105;
+    put(head, sphere, fur, 0, 0.04, 0, skull, skull * 0.92, skull * 0.9, u);
+    put(head, sphere, pale, 0, -0.01, snout * 0.55, skull * 0.62, skull * 0.42, snout, u);
+    put(head, sphere, look.id === "juniper" ? 0xff8ad4 : 0x2a1814, 0, -0.005, snout + skull * 0.15, 0.028, 0.022, 0.03, u);
+    const eye = look.id === "cinder" ? look.extra : 0x1a120c;
+    put(head, sphere, 0xf7f3ea, -0.045, 0.045, skull * 0.55, 0.028, 0.026, 0.018, u);
+    put(head, sphere, 0xf7f3ea, 0.045, 0.045, skull * 0.55, 0.028, 0.026, 0.018, u);
+    put(head, sphere, eye, -0.045, 0.045, skull * 0.68, 0.014, 0.014, 0.012, u);
+    put(head, sphere, eye, 0.045, 0.045, skull * 0.68, 0.014, 0.014, 0.012, u);
+    const ear = (x: number, flip: number) => {
       if (look.ears === "round") {
-        mesh(head, sphere, look.skin, x, 0.14, 0, 0.055, 0.045, 0.045);
+        put(head, sphere, fur, x, 0.12, 0, 0.055, 0.05, 0.04, u);
+        put(head, sphere, pale, x * 0.95, 0.12, 0.012, 0.028, 0.026, 0.016, u);
         return;
       }
       if (look.ears === "floppy") {
-        const ear = mesh(head, cone, look.skin, x, 0.06, 0.02, 0.045, 0.16, 0.035);
-        ear.rotation.z = flip * 1.15;
-        ear.rotation.x = 0.5;
+        const hang = put(head, sphere, fur, x * 1.35, -0.02, 0.01, 0.04, 0.11, 0.028, u);
+        hang.rotation.z = flip * 0.35;
         return;
       }
-      const height = look.ears === "long" ? 0.32 : 0.16;
-      const ear = mesh(head, cone, look.skin, x, 0.1 + height * 0.35, 0, look.ears === "long" ? 0.03 : 0.042, height, 0.035);
-      ear.rotation.z = flip * (look.ears === "long" ? 0.12 : 0.22);
-      const inner = mesh(head, cone, look.extra, x * 0.92, 0.1 + height * 0.28, 0.012, look.ears === "long" ? 0.016 : 0.02, height * 0.62, 0.016);
-      inner.rotation.z = ear.rotation.z;
+      const tall = look.ears === "long";
+      const height = tall ? 0.4 : look.id === "cinder" ? 0.16 : 0.15;
+      const width = tall ? 0.028 : 0.04;
+      const tip = put(head, cone, fur, x, 0.08 + height * 0.45, tall ? -0.01 : 0, width, height, width * 0.7, u);
+      tip.rotation.z = flip * (tall ? 0.08 : 0.28);
+      const inner = put(head, cone, tall ? 0xffb7c8 : pale, x * 0.92, 0.08 + height * 0.4, 0.012, width * 0.45, height * 0.62, width * 0.3, u);
+      inner.rotation.z = tip.rotation.z;
     };
-    placeEar(-0.075, -1);
-    placeEar(0.075, 1);
-    if (look.id === "dale" || look.id === "juniper") mesh(head, sphere, look.hair, 0, 0.02, 0.09, 0.055, 0.035, 0.03);
+    ear(-0.07, -1);
+    ear(0.07, 1);
     if (look.id === "dale") {
-      mesh(head, box, look.hat, 0, 0.22, 0.02, 0.16, 0.05, 0.16);
-      mesh(head, box, look.hat, 0, 0.18, 0.08, 0.18, 0.02, 0.08);
+      put(head, box, look.hat, 0, 0.16, 0.01, 0.15, 0.055, 0.15, u);
+      put(head, box, look.hat, 0, 0.125, 0.09, 0.16, 0.016, 0.07, u);
     }
-    if (look.id === "boone") mesh(head, sphere, look.extra, 0, -0.02, 0.08, 0.09, 0.07, 0.05);
+    if (look.id === "rusty") {
+      put(head, sphere, look.hair, 0, 0.02, -0.08, 0.07, 0.06, 0.07, u);
+      put(head, sphere, look.hair, -0.04, -0.04, -0.07, 0.045, 0.08, 0.04, u);
+      put(head, sphere, look.hair, 0.04, -0.05, -0.06, 0.04, 0.09, 0.035, u);
+    }
+    if (look.id === "boone") put(head, sphere, look.extra, 0, -0.06, 0.06, 0.09, 0.07, 0.06, u);
     if (look.id === "wyatt") {
-      mesh(head, cyl, look.hat, 0, 0.2, 0, 0.08, 0.07, 0.08);
-      mesh(head, cyl, look.hat, 0, 0.15, 0, 0.16, 0.018, 0.16);
-      mesh(head, box, look.extra, 0, 0.05, 0.09, 0.13, 0.025, 0.02);
-    }
-    if (look.id === "juniper") mesh(head, box, look.shirt, 0, 0.0, 0.02, 0.14, 0.035, 0.06);
-    if (look.id === "cinder") {
-      mesh(head, box, look.shirt, 0, 0.03, 0.05, 0.12, 0.03, 0.03);
-      mesh(head, sphere, look.extra, -0.035, 0.05, 0.09, 0.018, 0.018, 0.018);
-      mesh(head, sphere, look.extra, 0.035, 0.05, 0.09, 0.018, 0.018, 0.018);
+      put(head, cyl, look.hat, 0, 0.18, 0, 0.075, 0.08, 0.075, u);
+      put(head, cyl, look.hat, 0, 0.13, 0, 0.15, 0.012, 0.15, u);
+      put(head, box, look.extra, 0, 0.05, 0.09, 0.12, 0.02, 0.012, u);
     }
   }
-  const bushy = look.tail === "bush";
-  const puff = look.tail === "puff" || look.tail === "stub";
-  const length = look.tail === "bush" ? 0.26 : look.tail === "short" ? 0.14 : look.tail === "puff" ? 0.08 : 0.05;
-  const tail = mesh(hips, puff ? sphere : cone, look.id === "cinder" ? look.hair : look.skin, 0, 0.12, -0.16, bushy ? 0.07 : 0.045, length, bushy ? 0.07 : 0.045);
-  tail.rotation.x = puff ? 0.4 : 1.15;
-  if (look.id === "rusty") {
-    mesh(hips, box, look.shirt, -0.07, 0.32, 0.06, 0.035, 0.26, 0.03);
-    mesh(hips, box, look.shirt, 0.07, 0.32, 0.06, 0.035, 0.26, 0.03);
+  if (hips) {
+    const u = boneUnit(hips);
+    const fur = look.id === "cinder" ? look.hair : look.id === "juniper" ? 0xfff6ea : look.skin;
+    if (look.tail === "bush") {
+      put(hips, sphere, fur, -0.08, 0.12, -0.18, 0.07, 0.07, 0.09, u);
+      put(hips, sphere, fur, -0.14, 0.2, -0.28, 0.1, 0.1, 0.12, u);
+      const tip = look.id === "dale" ? 0xf4efe6 : fur;
+      put(hips, sphere, tip, -0.16, 0.28, -0.38, 0.08, 0.08, 0.09, u);
+    } else if (look.tail === "puff") {
+      put(hips, sphere, fur, -0.06, 0.12, -0.16, 0.07, 0.07, 0.07, u);
+    } else if (look.tail === "stub") {
+      put(hips, sphere, fur, -0.05, 0.1, -0.14, 0.045, 0.04, 0.045, u);
+    } else {
+      const short = put(hips, cone, fur, -0.06, 0.12, -0.18, 0.04, 0.14, 0.04, u);
+      short.rotation.x = 1.2;
+      short.rotation.z = 0.4;
+    }
+  }
+  if (chest && look.id === "rusty") {
+    const u = boneUnit(chest);
+    put(chest, box, look.shirt, -0.06, 0.08, 0.08, 0.025, 0.22, 0.02, u);
+    put(chest, box, look.shirt, 0.06, 0.08, 0.08, 0.025, 0.22, 0.02, u);
+  }
+  if (chest && look.id === "juniper") {
+    const u = boneUnit(chest);
+    put(chest, box, look.shirt, 0, 0.05, 0.09, 0.16, 0.16, 0.03, u);
+  }
+  if (neck && look.id === "cinder") {
+    const u = boneUnit(neck);
+    put(neck, box, look.shirt, 0, -0.02, 0.04, 0.12, 0.035, 0.04, u);
   }
 }
 
@@ -155,11 +224,13 @@ export function buildFolk(id: FolkId, name?: string): FolkRig {
   const model = takeFolkModel(id, look);
   if (model) {
     bob.add(model);
+    const width = look.id === "boone" ? 1.24 : look.id === "juniper" ? 0.8 : look.id === "rusty" ? 1.06 : look.id === "cinder" ? 1.02 : look.id === "wyatt" ? 0.96 : 1;
     model.scale.multiplyScalar(look.build);
+    bob.scale.set(width, 1, look.id === "boone" ? 1.12 : look.id === "juniper" ? 0.88 : 1);
     adorn(model, look);
     const gun = takeGunModel("sidearm");
     if (gun) {
-      gun.position.set(0.16, 1.02, 0.22);
+      gun.position.set(0.28, 0.78, 0.08);
       gun.rotation.set(0.15, 0.5, 0.1);
       gun.userData.holster = true;
       bob.add(gun);

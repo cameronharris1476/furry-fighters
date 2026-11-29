@@ -120,13 +120,21 @@ button { touch-action: manipulation; }
   position: fixed;
   inset: 0;
   z-index: 20;
+  box-sizing: border-box;
   padding: var(--pad-top) var(--pad-right) var(--pad-bottom) var(--pad-left);
-  gap: 14px;
-  grid-template-columns: minmax(230px, 340px) 1fr;
-  background: linear-gradient(90deg, rgba(16, 8, 22, 0.94) 0%, rgba(16, 8, 22, 0.82) 34%, rgba(16, 8, 22, 0.12) 58%, rgba(16, 8, 22, 0.02) 100%);
+  gap: 8px 14px;
+  grid-template-columns: minmax(0, 1.08fr) minmax(240px, 0.92fr);
+  grid-template-rows: minmax(120px, 1fr) auto;
+  background:
+    linear-gradient(180deg, rgba(16, 8, 22, 0.2) 0%, rgba(16, 8, 22, 0) 34%, rgba(16, 8, 22, 0.78) 64%, rgba(16, 8, 22, 0.92) 100%),
+    linear-gradient(90deg, rgba(16, 8, 22, 0.94) 0%, rgba(16, 8, 22, 0.78) 32%, rgba(16, 8, 22, 0.08) 54%, rgba(16, 8, 22, 0) 100%);
   pointer-events: auto;
 }
 #menu.on { display: grid; }
+.menu-copy { grid-column: 1; grid-row: 1; align-self: start; min-width: 0; max-width: 420px; }
+.menu-stage { grid-column: 2; grid-row: 1; min-width: 0; min-height: 0; pointer-events: none; }
+.map-col { grid-column: 1; grid-row: 2; align-self: end; min-width: 0; }
+.cast { grid-column: 2; grid-row: 2; align-self: end; }
 .eyebrow {
   margin: 0;
   letter-spacing: 0.16em;
@@ -181,7 +189,7 @@ button { touch-action: manipulation; }
   box-shadow: 0 3px #8a6230;
 }
 .fine { margin-top: 8px; opacity: 0.8; }
-.cast { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 6px 0; }
+.cast { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 0; }
 .folk {
   text-align: left;
   border: 2px solid var(--tag, var(--cream));
@@ -196,7 +204,7 @@ button { touch-action: manipulation; }
 .folk em { font-style: normal; font-size: 9px; line-height: 1.15; color: #f3e2c8; }
 .folk.on { background: var(--tag); color: #1a1020; }
 .folk.on em { color: #1a1020; }
-.map-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; align-self: end; }
+.map-col { display: flex; flex-direction: column; gap: 8px; }
 .diffs { display: flex; gap: 6px; }
 .diffs button {
   flex: 1;
