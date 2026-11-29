@@ -155,17 +155,22 @@ button { touch-action: manipulation; }
 .sens input { flex: 1; touch-action: pan-x; }
 .menu-actions { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
 #btn-continue {
-  display: block;
-  width: 100%;
-  margin-top: 8px;
+  display: inline-block;
+  width: auto;
+  max-width: 260px;
+  margin: 8px 0 0;
   border: 0;
   border-radius: 999px;
   background: var(--hot);
   color: white;
   font-weight: 800;
-  padding: 8px 12px;
+  font-size: 18px;
+  padding: 12px 22px;
   box-shadow: 0 3px #8a1240;
-  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
 }
 #btn-continue[hidden] { display: none; }
 .gear {
