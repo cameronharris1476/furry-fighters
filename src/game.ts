@@ -2157,32 +2157,43 @@ export class Game {
     const g = new THREE.Group();
     const floor = new THREE.Mesh(new THREE.CircleGeometry(2.35, 24), new THREE.MeshLambertMaterial({ color: 0xe6c48a }));
     floor.rotation.x = -Math.PI / 2;
-    floor.position.set(7.15, 0, 0.05);
+    floor.position.set(9.45, 0, 0.05);
     floor.userData.disposable = true;
     g.add(floor);
     this.menuFolk = FOLK.map((look, i) => {
       const rig = buildFolk(look.id);
-      const span = (FOLK.length - 1) * 0.72;
-      rig.group.position.set(7.15 - span / 2 + i * 0.72, 0, 0.05);
-      rig.group.rotation.y = -0.85;
+      const span = (FOLK.length - 1) * 0.58;
+      rig.group.position.set(9.45 - span / 2 + i * 0.58, 0, 0.05);
+      rig.group.userData.home = rig.group.position.clone();
+      rig.group.rotation.y = -1.05;
       g.add(rig.group);
       return rig;
     });
+    this.highlightMenuFolk();
     const hemi = new THREE.HemisphereLight(0xfff1dc, 0x8d6248, 0.7);
     const sun = new THREE.DirectionalLight(0xfff6e8, 0.85);
     sun.position.set(4, 8, 5);
     g.add(hemi, sun);
     this.scene.add(g);
     this.menuGroup = g;
-    this.camera.position.set(3.7, 1.55, 4.4);
-    this.camera.lookAt(6.2, -0.55, 0);
+    this.camera.position.set(7.15, 1.28, 3.05);
+    this.camera.lookAt(8.15, 0.78, 0.05);
+  }
+
+  private highlightMenuFolk(): void {
+    for (const rig of this.menuFolk) {
+      const home = rig.group.userData.home as THREE.Vector3 | undefined;
+      const on = rig.folk === this.folkId;
+      rig.group.scale.setScalar(on ? 1.08 : 1);
+      if (home) rig.group.position.set(home.x - (on ? 0.12 : 0), home.y, home.z + (on ? 0.28 : 0));
+    }
   }
 
   private animateMenu(dt: number): void {
     this.time += dt;
-    for (const rig of this.menuFolk) poseFolk(rig, this.time + rig.group.position.x, { moving: false, airborne: false, down: false });
-    this.camera.position.set(3.7 + Math.sin(this.time * 0.25) * 0.03, 1.55, 4.4);
-    this.camera.lookAt(6.2, -0.55, 0);
+    for (const rig of this.menuFolk) poseFolk(rig, this.time + rig.group.position.x, { moving: false, airborne: false, down: false, hold: true });
+    this.camera.position.set(7.15 + Math.sin(this.time * 0.2) * 0.015, 1.28, 3.05);
+    this.camera.lookAt(8.15, 0.78, 0.05);
   }
 
   private clearWorld(): void {
@@ -2390,6 +2401,7 @@ export class Game {
     this.session.folk = this.folkId;
     localStorage.setItem("furry-front-folk", this.folkId);
     this.hud.markFolk(this.folkId);
+    if (this.phase === "menu") this.highlightMenuFolk();
     if (this.view && this.phase !== "menu") this.equip(this.player.weapon, true);
   }
 

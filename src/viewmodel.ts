@@ -232,6 +232,72 @@ function buildPistolBoxes(root: THREE.Object3D, owned: Bag): THREE.Vector3 {
   return new THREE.Vector3(0, 0.03, -0.21);
 }
 
+function hammerProp(): THREE.Group {
+  const rig = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: 0xc48a48, roughness: 0.62 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0xb7c0c8, roughness: 0.28, metalness: 0.72 });
+  const leather = new THREE.MeshStandardMaterial({ color: 0x6b3a22, roughness: 0.78 });
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.22, 10), wood);
+  handle.rotation.x = Math.PI / 2;
+  const wrap = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.06, 10), leather);
+  wrap.rotation.x = Math.PI / 2;
+  wrap.position.z = 0.02;
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.11, 12), steel);
+  head.rotation.z = Math.PI / 2;
+  head.position.z = -0.1;
+  const face = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.018, 10), steel);
+  face.rotation.z = Math.PI / 2;
+  face.position.set(0.06, 0, -0.1);
+  const hand = createHand(0.014, { arm: false });
+  hand.position.z = 0.02;
+  rig.add(handle, wrap, head, face, hand);
+  return rig;
+}
+
+function grenadeProp(): THREE.Group {
+  const rig = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.SphereGeometry(0.046, 12, 10),
+    new THREE.MeshStandardMaterial({ color: 0xb6ff5c, roughness: 0.42, emissive: 0x2a4a10, emissiveIntensity: 0.25 }),
+  );
+  const cap = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.016, 0.018, 0.03, 8),
+    new THREE.MeshStandardMaterial({ color: 0xd9d4c8, roughness: 0.35, metalness: 0.45 }),
+  );
+  cap.position.y = 0.05;
+  const pin = new THREE.Mesh(
+    new THREE.TorusGeometry(0.016, 0.003, 6, 10),
+    new THREE.MeshStandardMaterial({ color: 0xf2efe6, metalness: 0.5, roughness: 0.3 }),
+  );
+  pin.rotation.x = Math.PI / 2;
+  pin.position.y = 0.07;
+  const hand = createHand(0.042, { arm: false });
+  hand.rotation.set(0.9, 0.2, 0.15);
+  rig.add(body, cap, pin, hand);
+  return rig;
+}
+
+/** World-space prop. Barrel and hammer head point along local +Z. */
+export function previewWeapon(id: WeaponId | "hammer" | "grenade"): THREE.Group {
+  if (id === "hammer") return hammerProp();
+  if (id === "grenade") return grenadeProp();
+  const built = buildGun(id);
+  built.root.position.set(0, 0, 0);
+  built.root.rotation.set(0, Math.PI, 0);
+  built.flash.visible = false;
+  if (id !== "sidearm") {
+    const support = createHand(id === "shotgun" ? 0.016 : 0.012, { arm: false });
+    support.position.set(0, -0.01, id === "rifle" ? -0.2 : id === "shotgun" ? -0.14 : -0.08);
+    support.rotation.set(-1.15, Math.PI, 0.35);
+    built.root.add(support);
+  }
+  built.root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.isMesh) mesh.frustumCulled = false;
+  });
+  return built.root;
+}
+
 export function buildGun(id: WeaponId): Viewmodel {
   const root = new THREE.Group();
   const owned = bag();

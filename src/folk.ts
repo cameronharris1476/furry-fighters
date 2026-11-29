@@ -1,5 +1,7 @@
 import * as THREE from "three";
-import { playClip, takeFolkModel, takeGunModel } from "./models";
+import { playClip, takeFolkModel } from "./models";
+import { previewWeapon } from "./viewmodel";
+import type { WeaponId } from "./balance";
 
 export type FolkId = "dale" | "rusty" | "boone" | "wyatt" | "juniper" | "cinder";
 
@@ -209,6 +211,52 @@ function boneOf(root: THREE.Object3D, name: string): THREE.Object3D | undefined 
   return bone;
 }
 
+const PREVIEW_HOLD: Record<FolkId, WeaponId | "hammer" | "grenade"> = {
+  dale: "sidearm",
+  rusty: "smg",
+  boone: "shotgun",
+  wyatt: "rifle",
+  juniper: "hammer",
+  cinder: "grenade",
+};
+
+function twist(bone: THREE.Object3D | undefined, x: number, y: number, z: number): void {
+  if (!bone) return;
+  const rest = (bone.userData.restQ as THREE.Quaternion | undefined) ?? (bone.userData.restQ = bone.quaternion.clone());
+  bone.quaternion.copy(rest).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z)));
+}
+
+function holdPreview(bob: THREE.Object3D, model: THREE.Object3D, id: FolkId): void {
+  const two = id === "rusty" || id === "boone" || id === "wyatt";
+  twist(model.getObjectByName("UpperArmR"), -1.05, 0, 1.55);
+  twist(model.getObjectByName("LowerArmR"), 0.15, 0, -1.45);
+  if (two) {
+    twist(model.getObjectByName("UpperArmL"), -0.7, 0, -1.35);
+    twist(model.getObjectByName("LowerArmL"), 0.1, 0, 1.15);
+  } else {
+    twist(model.getObjectByName("UpperArmL"), 1.2, 0, 0.2);
+    twist(model.getObjectByName("LowerArmL"), 0, 0, 0.35);
+  }
+  model.updateMatrixWorld(true);
+  const hand = model.getObjectByName("HandR");
+  const prop = previewWeapon(PREVIEW_HOLD[id]);
+  prop.userData.holster = true;
+  if (!hand) {
+    prop.position.set(0.2, 1.05, 0.3);
+    bob.add(prop);
+    return;
+  }
+  const scale = new THREE.Vector3();
+  hand.getWorldScale(scale);
+  const unit = 1 / (Math.abs(scale.y) || 1);
+  prop.scale.setScalar(unit);
+  prop.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0));
+  prop.position.set(0, 0.1 * unit, 0.02 * unit);
+  if (id === "juniper") prop.rotateX(0.8);
+  if (id === "cinder") prop.rotateX(-0.4);
+  hand.add(prop);
+}
+
 function swingBone(bone: THREE.Object3D | undefined, x: number, hang = 0): void {
   if (!bone) return;
   const rest = (bone.userData.restQ as THREE.Quaternion | undefined) ?? (bone.userData.restQ = bone.quaternion.clone());
@@ -224,17 +272,9 @@ export function buildFolk(id: FolkId, name?: string): FolkRig {
   const model = takeFolkModel(id, look);
   if (model) {
     bob.add(model);
-    const width = look.id === "boone" ? 1.24 : look.id === "juniper" ? 0.8 : look.id === "rusty" ? 1.06 : look.id === "cinder" ? 1.02 : look.id === "wyatt" ? 0.96 : 1;
     model.scale.multiplyScalar(look.build);
-    bob.scale.set(width, 1, look.id === "boone" ? 1.12 : look.id === "juniper" ? 0.88 : 1);
     adorn(model, look);
-    const gun = takeGunModel("sidearm");
-    if (gun) {
-      gun.position.set(0.28, 0.78, 0.08);
-      gun.rotation.set(0.15, 0.5, 0.1);
-      gun.userData.holster = true;
-      bob.add(gun);
-    }
+    holdPreview(bob, model, id);
     const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 5), new THREE.MeshBasicMaterial({ color: 0xfff1b0 }));
     muzzle.position.set(0.2, 1.08, 0.48);
     muzzle.visible = false;
@@ -312,7 +352,7 @@ export function buildFolk(id: FolkId, name?: string): FolkRig {
   return { group, bob, hipL, hipR, armL, armR, head, torso, muzzle, folk: id };
 }
 
-export function poseFolk(rig: FolkRig, time: number, opts: { moving: boolean; airborne: boolean; down: boolean; firing?: boolean; reviving?: boolean }): void {
+export function poseFolk(rig: FolkRig, time: number, opts: { moving: boolean; airborne: boolean; down: boolean; firing?: boolean; reviving?: boolean; hold?: boolean }): void {
   rig.muzzle.visible = !!opts.firing && !opts.down && !opts.reviving;
   if (opts.reviving) {
     rig.bob.rotation.x = 1.15;
@@ -347,6 +387,11 @@ export function poseFolk(rig: FolkRig, time: number, opts: { moving: boolean; ai
   rig.bob.traverse((obj) => {
     if (obj.userData.holster) obj.visible = true;
   });
+  if (opts.hold) {
+    rig.bob.rotation.set(0, 0, 0);
+    rig.bob.position.y = 0;
+    return;
+  }
   const mixer = rig.torso.userData.mixer as THREE.AnimationMixer | undefined;
   const actions = rig.torso.userData.actions as Record<string, THREE.AnimationAction> | undefined;
   if (mixer && actions) {
