@@ -333,6 +333,20 @@ function beach(): MapRuntime {
   solid(d, 0xc9a56a, -35.2, -3, 0.8, 56, 2.6);
   solid(d, 0xc9a56a, 35.2, -3, 0.8, 56, 2.6);
   solid(d, 0xecd7a4, 0, 24.2, 66, 0.8, 0.7);
+  d.colliders.push({ type: "aabb", minX: -42, maxX: 42, minY: 0, maxY: 1.6, minZ: 26.3, maxZ: 28.4 });
+  d.colliders.push({ type: "aabb", minX: 32.4, maxX: 36.4, minY: 0, maxY: 2.6, minZ: 22.6, maxZ: 28.4 });
+  d.colliders.push({ type: "aabb", minX: -36.4, maxX: -32.4, minY: 0, maxY: 2.6, minZ: 22.6, maxZ: 28.4 });
+  d.colliders.push({ type: "aabb", minX: 33.2, maxX: 36.4, minY: 0, maxY: 2.6, minZ: -33.2, maxZ: -30.2 });
+  d.colliders.push({ type: "aabb", minX: -36.4, maxX: -33.2, minY: 0, maxY: 2.6, minZ: -33.2, maxZ: -30.2 });
+  for (let x = -32; x <= 32; x += 3.6) {
+    const geo = new THREE.DodecahedronGeometry(0.42 + (Math.abs(x) % 5) * 0.05, 0);
+    const mat = new THREE.MeshStandardMaterial({ color: 0x8d8680, roughness: 0.92, metalness: 0 });
+    const rock = new THREE.Mesh(geo, mat);
+    rock.position.set(x, 0.32, 26.7 + (Math.abs(x) % 2) * 0.18);
+    rock.castShadow = true;
+    d.group.add(rock);
+    disposables.push(geo, mat);
+  }
   timber(d, 5, 3.4, 5.2, 0.45, 1.15);
   timber(d, 8.4, 0.6, 0.45, 4.2, 1.15);
   timber(d, 5, -2.1, 5.2, 0.45, 1.05);

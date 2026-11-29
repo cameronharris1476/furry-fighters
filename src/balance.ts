@@ -51,7 +51,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: "shotgun",
     name: "Shotgun",
     damage: 16,
-    pellets: 12,
+    pellets: 8,
     spread: 4.2,
     rpm: 85,
     mag: 6,

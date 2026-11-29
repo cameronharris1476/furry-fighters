@@ -41,7 +41,7 @@ export interface HudState {
   difficulty: string;
   mates: string;
   slow: boolean;
-  score: { wave: number; rows: { name: string; kills: number; coins: number; downs: number; revives: number; you: boolean }[] };
+  score: { wave: number; rows: { name: string; folk: string; tag: string; kills: number; coins: number; downs: number; revives: number; you: boolean }[] };
 }
 
 export interface HudHooks {
@@ -638,7 +638,6 @@ export class Hud {
 
   layout(): void {
     const hud = document.getElementById("hud");
-    const probe = document.getElementById("safe-probe");
     if (!hud) return;
     const vv = window.visualViewport;
     const top = vv ? vv.offsetTop : 0;
@@ -651,12 +650,6 @@ export class Hud {
     hud.style.height = `${Math.max(1, height)}px`;
     hud.style.right = "auto";
     hud.style.bottom = "auto";
-    const pad = probe ? getComputedStyle(probe) : null;
-    const edge = (side: string) => {
-      const n = pad ? Number.parseFloat(pad.getPropertyValue(`padding-${side}`)) : 0;
-      return Number.isFinite(n) ? n : 0;
-    };
-    hud.style.padding = `${edge("top")}px ${edge("right")}px ${edge("bottom")}px ${edge("left")}px`;
   }
 
   private scoreKey = "";
@@ -667,7 +660,7 @@ export class Hud {
       this.scoreKey = "";
       return;
     }
-    const key = `${score.wave}|${score.rows.map((row) => `${row.name}:${row.kills}:${row.coins}:${row.downs}:${row.revives}`).join(";")}`;
+    const key = `${score.wave}|${score.rows.map((row) => `${row.name}:${row.folk}:${row.kills}:${row.coins}:${row.downs}:${row.revives}`).join(";")}`;
     if (key === this.scoreKey) return;
     this.scoreKey = key;
     const waveEl = document.getElementById("score-wave");
@@ -677,7 +670,7 @@ export class Hud {
     body.innerHTML = score.rows
       .map(
         (row) =>
-          `<tr class="${row.you ? "you" : ""}"><td>${esc(row.name)}</td><td>${row.kills}</td><td>${row.coins}</td><td>${row.downs}</td><td>${row.revives}</td></tr>`,
+          `<tr class="${row.you ? "you" : ""}"><td><i class="who" style="background:${row.tag}"></i>${esc(row.name)} <em>${esc(row.folk)}</em></td><td>${row.kills}</td><td>${row.coins}</td><td>${row.downs}</td><td>${row.revives}</td></tr>`,
       )
       .join("");
   }

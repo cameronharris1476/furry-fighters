@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { playClip, takeFolkModel, takeGunModel } from "./models";
 
-export type FolkId = "dale" | "rusty" | "boone" | "wyatt";
+export type FolkId = "dale" | "rusty" | "boone" | "wyatt" | "juniper" | "cinder";
 
 export interface FolkLook {
   id: FolkId;
@@ -15,13 +15,18 @@ export interface FolkLook {
   boots: number;
   hat: number;
   extra: number;
+  ears: "point" | "floppy" | "round" | "long";
+  tail: "bush" | "short" | "stub" | "puff";
+  build: number;
 }
 
 export const FOLK: FolkLook[] = [
-  { id: "dale", name: "Dale", blurb: "Trucker cap, flannel, jeans", tag: "#ffb703", skin: 0xe0a070, hair: 0x4a3428, shirt: 0xc4452d, pants: 0x2c4c7a, boots: 0x5a3a24, hat: 0xb4332a, extra: 0xf2efe6 },
-  { id: "rusty", name: "Rusty", blurb: "Overalls, mullet, no shirt", tag: "#7dff6a", skin: 0xd99268, hair: 0x6a3e22, shirt: 0x3a6ea5, pants: 0x24558f, boots: 0x4a3424, hat: 0x6a3e22, extra: 0xc9a227 },
-  { id: "boone", name: "Boone", blurb: "Camo, big beard", tag: "#c4a35a", skin: 0xc98460, hair: 0x3a2418, shirt: 0x4f6b3a, pants: 0x3d4a2e, boots: 0x2a241c, hat: 0x556b3c, extra: 0x6a5438 },
-  { id: "wyatt", name: "Wyatt", blurb: "Cowboy hat, sunglasses", tag: "#5ec8ff", skin: 0xd9a078, hair: 0x2a1c14, shirt: 0x3d5f8a, pants: 0x6b4a32, boots: 0x3a2418, hat: 0xc4a574, extra: 0x1a1a1a },
+  { id: "dale", name: "Dale", blurb: "Fox, cap, flannel", tag: "#ffb703", skin: 0xe07a32, hair: 0xf2efe6, shirt: 0xc4452d, pants: 0x2c4c7a, boots: 0x5a3a24, hat: 0xb4332a, extra: 0xf4efe6, ears: "point", tail: "bush", build: 1 },
+  { id: "rusty", name: "Rusty", blurb: "Hound, overalls", tag: "#7dff6a", skin: 0xc47a45, hair: 0x6a3e22, shirt: 0x3a6ea5, pants: 0x24558f, boots: 0x4a3424, hat: 0x6a3e22, extra: 0xc9a227, ears: "floppy", tail: "short", build: 0.94 },
+  { id: "boone", name: "Boone", blurb: "Bear, camo, beard", tag: "#c4a35a", skin: 0x6b4632, hair: 0x3a2418, shirt: 0x4f6b3a, pants: 0x3d4a2e, boots: 0x2a241c, hat: 0x556b3c, extra: 0x4a3428, ears: "round", tail: "stub", build: 1.08 },
+  { id: "wyatt", name: "Wyatt", blurb: "Coyote, hat, shades", tag: "#5ec8ff", skin: 0xc4a06a, hair: 0x2a1c14, shirt: 0x3d5f8a, pants: 0x6b4a32, boots: 0x3a2418, hat: 0xc4a574, extra: 0x1a1a1a, ears: "point", tail: "short", build: 1.04 },
+  { id: "juniper", name: "Juniper", blurb: "Rabbit, long ears, vest", tag: "#ff8ad4", skin: 0xf3e6d4, hair: 0xffd0dc, shirt: 0x3e8f6a, pants: 0x6b4a62, boots: 0x8a5a6a, hat: 0xffb7c8, extra: 0xfff6ea, ears: "long", tail: "puff", build: 0.9 },
+  { id: "cinder", name: "Cinder", blurb: "Wolf, bandana, gold eyes", tag: "#ff5a3c", skin: 0x3a3a42, hair: 0x1c1c22, shirt: 0x8a2430, pants: 0x2a2a30, boots: 0x141418, hat: 0xc9a227, extra: 0xf0c14a, ears: "point", tail: "bush", build: 1.05 },
 ];
 
 export function folkById(id: string | null | undefined): FolkLook {
@@ -31,6 +36,7 @@ export function folkById(id: string | null | undefined): FolkLook {
 const box = new THREE.BoxGeometry(1, 1, 1);
 const sphere = new THREE.SphereGeometry(1, 8, 6);
 const cyl = new THREE.CylinderGeometry(1, 1, 1, 7);
+const cone = new THREE.ConeGeometry(1, 1, 6);
 
 function mat(hex: number): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({ color: hex, roughness: 0.66, metalness: 0.03 });
@@ -68,6 +74,58 @@ export interface FolkRig {
   };
 }
 
+function adorn(model: THREE.Object3D, look: FolkLook): void {
+  const head = model.getObjectByName("Head");
+  const hips = model.getObjectByName("Hips") ?? model;
+  if (head) {
+    const placeEar = (x: number, flip: number) => {
+      if (look.ears === "round") {
+        mesh(head, sphere, look.skin, x, 0.14, 0, 0.055, 0.045, 0.045);
+        return;
+      }
+      if (look.ears === "floppy") {
+        const ear = mesh(head, cone, look.skin, x, 0.06, 0.02, 0.045, 0.16, 0.035);
+        ear.rotation.z = flip * 1.15;
+        ear.rotation.x = 0.5;
+        return;
+      }
+      const height = look.ears === "long" ? 0.32 : 0.16;
+      const ear = mesh(head, cone, look.skin, x, 0.1 + height * 0.35, 0, look.ears === "long" ? 0.03 : 0.042, height, 0.035);
+      ear.rotation.z = flip * (look.ears === "long" ? 0.12 : 0.22);
+      const inner = mesh(head, cone, look.extra, x * 0.92, 0.1 + height * 0.28, 0.012, look.ears === "long" ? 0.016 : 0.02, height * 0.62, 0.016);
+      inner.rotation.z = ear.rotation.z;
+    };
+    placeEar(-0.075, -1);
+    placeEar(0.075, 1);
+    if (look.id === "dale" || look.id === "juniper") mesh(head, sphere, look.hair, 0, 0.02, 0.09, 0.055, 0.035, 0.03);
+    if (look.id === "dale") {
+      mesh(head, box, look.hat, 0, 0.22, 0.02, 0.16, 0.05, 0.16);
+      mesh(head, box, look.hat, 0, 0.18, 0.08, 0.18, 0.02, 0.08);
+    }
+    if (look.id === "boone") mesh(head, sphere, look.extra, 0, -0.02, 0.08, 0.09, 0.07, 0.05);
+    if (look.id === "wyatt") {
+      mesh(head, cyl, look.hat, 0, 0.2, 0, 0.08, 0.07, 0.08);
+      mesh(head, cyl, look.hat, 0, 0.15, 0, 0.16, 0.018, 0.16);
+      mesh(head, box, look.extra, 0, 0.05, 0.09, 0.13, 0.025, 0.02);
+    }
+    if (look.id === "juniper") mesh(head, box, look.shirt, 0, 0.0, 0.02, 0.14, 0.035, 0.06);
+    if (look.id === "cinder") {
+      mesh(head, box, look.shirt, 0, 0.03, 0.05, 0.12, 0.03, 0.03);
+      mesh(head, sphere, look.extra, -0.035, 0.05, 0.09, 0.018, 0.018, 0.018);
+      mesh(head, sphere, look.extra, 0.035, 0.05, 0.09, 0.018, 0.018, 0.018);
+    }
+  }
+  const bushy = look.tail === "bush";
+  const puff = look.tail === "puff" || look.tail === "stub";
+  const length = look.tail === "bush" ? 0.26 : look.tail === "short" ? 0.14 : look.tail === "puff" ? 0.08 : 0.05;
+  const tail = mesh(hips, puff ? sphere : cone, look.id === "cinder" ? look.hair : look.skin, 0, 0.12, -0.16, bushy ? 0.07 : 0.045, length, bushy ? 0.07 : 0.045);
+  tail.rotation.x = puff ? 0.4 : 1.15;
+  if (look.id === "rusty") {
+    mesh(hips, box, look.shirt, -0.07, 0.32, 0.06, 0.035, 0.26, 0.03);
+    mesh(hips, box, look.shirt, 0.07, 0.32, 0.06, 0.035, 0.26, 0.03);
+  }
+}
+
 function limb(parent: THREE.Object3D, color: number, x: number, y: number, len: number, rad: number): THREE.Group {
   const pivot = new THREE.Group();
   pivot.position.set(x, y, 0);
@@ -97,6 +155,8 @@ export function buildFolk(id: FolkId, name?: string): FolkRig {
   const model = takeFolkModel(id, look);
   if (model) {
     bob.add(model);
+    model.scale.multiplyScalar(look.build);
+    adorn(model, look);
     const gun = takeGunModel("sidearm");
     if (gun) {
       gun.position.set(0.16, 1.02, 0.22);

@@ -85,7 +85,27 @@ function woodGrainTexture(): THREE.CanvasTexture {
   return map;
 }
 
-function bloodPoolMaterial(): THREE.MeshStandardMaterial {
+function scorchTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 64;
+  const g = canvas.getContext("2d");
+  if (g) {
+    const shade = g.createRadialGradient(32, 32, 2, 32, 32, 30);
+    shade.addColorStop(0, "rgba(18,16,14,0.95)");
+    shade.addColorStop(0.45, "rgba(28,26,24,0.55)");
+    shade.addColorStop(1, "rgba(18,16,14,0)");
+    g.fillStyle = shade;
+    g.fillRect(0, 0, 64, 64);
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return map;
+}
+
+const SCORCH = scorchTexture();
+
+function bloodPoolMaterial(): THREE.MeshBasicMaterial {
   const canvas = document.createElement("canvas");
   canvas.width = 128;
   canvas.height = 128;
@@ -93,38 +113,38 @@ function bloodPoolMaterial(): THREE.MeshStandardMaterial {
   if (g) {
     g.clearRect(0, 0, 128, 128);
     const blobs: [number, number, number][] = [
-      [66, 64, 34],
-      [50, 58, 22],
-      [78, 52, 18],
-      [58, 78, 20],
-      [86, 72, 14],
-      [44, 74, 12],
-      [72, 40, 11],
+      [64, 66, 52],
+      [48, 58, 28],
+      [84, 60, 24],
+      [58, 88, 26],
+      [90, 82, 18],
     ];
     for (const [x, y, r] of blobs) {
-      const shade = g.createRadialGradient(x, y, r * 0.05, x, y, r);
-      shade.addColorStop(0, "rgba(92, 10, 16, 0.92)");
-      shade.addColorStop(0.42, "rgba(70, 8, 12, 0.55)");
-      shade.addColorStop(0.75, "rgba(48, 6, 10, 0.18)");
-      shade.addColorStop(1, "rgba(40, 4, 8, 0)");
+      const shade = g.createRadialGradient(x, y, r * 0.12, x, y, r);
+      shade.addColorStop(0, "rgba(176, 32, 28, 1)");
+      shade.addColorStop(0.42, "rgba(138, 16, 16, 0.98)");
+      shade.addColorStop(0.78, "rgba(90, 10, 10, 0.92)");
+      shade.addColorStop(1, "rgba(74, 8, 8, 0)");
       g.fillStyle = shade;
       g.beginPath();
-      g.ellipse(x, y, r, r * 0.82, (x - 64) * 0.02, 0, Math.PI * 2);
+      g.ellipse(x, y, r, r * 0.8, (x - 64) * 0.015, 0, Math.PI * 2);
       g.fill();
     }
   }
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.MeshStandardMaterial({
+  const material = new THREE.MeshBasicMaterial({
     map,
-    color: 0xc42832,
+    color: 0xffffff,
     transparent: true,
     depthWrite: false,
-    roughness: 0.22,
-    metalness: 0.04,
-    emissive: 0x3a080c,
-    emissiveIntensity: 0.18,
+    fog: false,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
   });
+  return material;
 }
 
 function readStoredVolumes(): { music: number; sfx: number } {
@@ -358,7 +378,7 @@ export class Game {
   private hitKick = 0;
   private hurtDir = 0;
   private flashT = 0;
-  private impacts: { mesh: THREE.Mesh; life: number }[] = [];
+  private impacts: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; life: number }[] = [];
   private stepT = 0;
   private lookSensitivity = 1.15;
   private fireSensitivity = 0.9;
@@ -872,7 +892,6 @@ export class Game {
         head: headshotMul(this.build),
       });
       this.traceFromGun = true;
-      this.drawAimTracer(ox, oy, oz, _aim.x, _aim.y, _aim.z, gun.range);
       const painted = this.paintShot(ox, oy, oz, _aim.x, _aim.y, _aim.z, gun.pellets, gun.spread, gun.range);
       this.traceFromGun = false;
       if (painted !== "miss") {
@@ -888,11 +907,11 @@ export class Game {
     let headed = false;
     const mul = headshotMul(this.build);
     this.traceFromGun = true;
-    this.drawAimTracer(ox, oy, oz, _aim.x, _aim.y, _aim.z, gun.range);
-    for (let i = 0; i < gun.pellets; i++) {
-      if (i === 0) _shot.copy(_aim);
-      else this.pelletDir(_aim, spread, _shot);
-      const shot = this.firePellet(_origin, _shot, gun.damage, gun.range, gun.falloff, mul, i === 0);
+    const spray = gun.pellets > 1;
+    for (let i = 0; i < (spray ? gun.pellets : 1); i++) {
+      if (spray && i > 0) this.pelletDir(_aim, spread, _shot);
+      else _shot.copy(_aim);
+      const shot = this.firePellet(_origin, _shot, gun.damage, gun.range, gun.falloff, mul);
       if (shot !== "miss") landed = true;
       if (shot === "head") headed = true;
     }
@@ -934,7 +953,7 @@ export class Game {
     out.normalize();
   }
 
-  private firePellet(origin: THREE.Vector3, dir: THREE.Vector3, damage: number, range: number, falloff: number, headMul: number, center = false): "head" | "body" | "miss" {
+  private firePellet(origin: THREE.Vector3, dir: THREE.Vector3, damage: number, range: number, falloff: number, headMul: number): "head" | "body" | "miss" {
     const ox = origin.x;
     const oy = origin.y;
     const oz = origin.z;
@@ -956,12 +975,10 @@ export class Game {
     const hx = ox + dir.x * best;
     const hy = oy + dir.y * best;
     const hz = oz + dir.z * best;
-    if (!this.traceFromGun) {
-      const from = this.tracerStart(ox, oy, oz);
-      this.tracer(from.x, from.y, from.z, hx, hy, hz);
-    }
+    const from = this.tracerStart(ox, oy, oz);
+    this.tracer(from.x, from.y, from.z, hx, hy, hz);
     if (!hit) {
-      if (center && best < range - 0.05) this.markImpact(hx, hy, hz, dir);
+      if (best < range - 0.05) this.markImpact(hx, hy, hz, dir);
       return "miss";
     }
     const mul = head ? Math.max(2.5, headMul) : 1;
@@ -986,8 +1003,8 @@ export class Game {
       _aim.set(dx, dy, dz);
       if (_aim.lengthSq() < 1e-8) _aim.set(0, 0, -1);
       _aim.normalize();
-      if (i === 0) _shot.copy(_aim);
-      else this.pelletDir(_aim, spread, _shot);
+      if (n > 1 && i > 0) this.pelletDir(_aim, spread, _shot);
+      else _shot.copy(_aim);
       let dist = Math.min(range, 36);
       let pelletHead = false;
       let hitThis = false;
@@ -1010,10 +1027,9 @@ export class Game {
         if (pelletHead) head = true;
         this.blood(ox + _shot.x * dist, oy + _shot.y * dist, oz + _shot.z * dist, pelletHead);
       }
-      if (!this.traceFromGun) {
-        const from = this.tracerStart(ox, oy, oz);
-        this.tracer(from.x, from.y, from.z, ox + _shot.x * dist, oy + _shot.y * dist, oz + _shot.z * dist);
-      }
+      if (!hitThis && dist < range - 0.05) this.markImpact(ox + _shot.x * dist, oy + _shot.y * dist, oz + _shot.z * dist, _shot);
+      const from = this.tracerStart(ox, oy, oz);
+      this.tracer(from.x, from.y, from.z, ox + _shot.x * dist, oy + _shot.y * dist, oz + _shot.z * dist);
     }
     if (!touched) return "miss";
     return head ? "head" : "body";
@@ -1437,24 +1453,47 @@ export class Game {
   private stain(e: Enemy): void {
     const root = e.skinned?.object;
     if (!root) return;
-    const spots = ["mixamorigSpine", "mixamorigSpine1", "mixamorigHead", "mixamorigSpine", "mixamorigLeftUpLeg", "mixamorigRightArm"];
+    const spots = ["Head", "Spine", "Hips", "UpperLegL", "UpperArmR", "mixamorigSpine", "mixamorigHead"];
     spots.forEach((name, i) => {
       const bone = root.getObjectByName(name);
       if (!bone) return;
       const blot = new THREE.Mesh(this.bloodGeo, this.bloodMat);
-      blot.scale.setScalar(i === 2 ? 0.16 : 0.1 + (i % 3) * 0.03);
-      blot.position.set((i % 2 === 0 ? 0.04 : -0.03), 0.04, 0.06 + (i % 3) * 0.02);
-      blot.rotation.x = 0.4;
+      blot.scale.setScalar(i === 0 ? 0.28 : 0.16 + (i % 3) * 0.04);
+      blot.position.set(i % 2 === 0 ? 0.05 : -0.04, 0.02, 0.05);
+      blot.rotation.x = -0.2;
       blot.renderOrder = 2;
       bone.add(blot);
     });
     const pool = new THREE.Mesh(this.bloodGeo, this.bloodMat);
-    pool.rotation.x = -Math.PI / 2;
-    pool.position.set(e.x, 0.03, e.z);
-    pool.scale.setScalar(0.12);
-    pool.renderOrder = 1;
+    pool.scale.setScalar(0.04);
+    pool.renderOrder = 2;
+    pool.userData.blood = true;
     this.scene.add(pool);
+    this.placePool(pool, e.x, e.z);
     e.pool = pool;
+  }
+
+  private placePool(pool: THREE.Mesh, x: number, z: number): void {
+    const raycaster = new THREE.Raycaster(new THREE.Vector3(x, 12, z), new THREE.Vector3(0, -1, 0));
+    const root = this.map?.group ?? this.scene;
+    const hits = raycaster.intersectObject(root, true);
+    let y = 0.04;
+    const normal = new THREE.Vector3(0, 1, 0);
+    for (const hit of hits) {
+      const mesh = hit.object as THREE.Mesh;
+      if (!mesh.isMesh) continue;
+      const material = mesh.material as THREE.Material & { opacity?: number };
+      if (!Array.isArray(mesh.material) && material.transparent && (material.opacity ?? 1) < 0.45) continue;
+      y = hit.point.y;
+      if (hit.face) {
+        normal.copy(hit.face.normal).transformDirection(mesh.matrixWorld);
+        if (normal.y < 0) normal.negate();
+        if (normal.y < 0.35) normal.set(0, 1, 0);
+      }
+      break;
+    }
+    pool.position.set(x, y, z).addScaledVector(normal, 0.03);
+    pool.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
   }
 
   private stepDolls(dt: number): void {
@@ -1462,9 +1501,9 @@ export class Game {
       if (row.doll.sim) stepRagdoll(row.doll, dt);
       const pool = row.enemy.pool;
       if (pool) {
-        const next = Math.min(0.55, pool.scale.x + dt * 0.22);
+        const next = Math.min(0.85, pool.scale.x + dt * 0.4);
         pool.scale.setScalar(next);
-        pool.position.set(row.enemy.x, 0.03, row.enemy.z);
+        this.placePool(pool, row.enemy.x, row.enemy.z);
       }
     }
   }
@@ -1767,10 +1806,15 @@ export class Game {
     };
   }
 
-  private scoreRows(): { name: string; kills: number; coins: number; downs: number; revives: number; you: boolean }[] {
+  private scoreRows(): { name: string; folk: string; tag: string; kills: number; coins: number; downs: number; revives: number; you: boolean }[] {
+    const chip = (id: string | undefined) => {
+      const look = folkById(id);
+      return { folk: look.name, tag: look.tag };
+    };
     if (this.session.role === "client" && this.lastPlayers.length) {
       return this.lastPlayers.slice(0, 6).map((p) => ({
         name: p.id === this.session.localId ? "You" : p.name,
+        ...chip(p.folk),
         kills: p.kills ?? 0,
         coins: p.earned ?? 0,
         downs: p.downs ?? 0,
@@ -1778,9 +1822,12 @@ export class Game {
         you: p.id === this.session.localId,
       }));
     }
+    const mine = chip(this.folkId);
     const rows = [
       {
         name: this.session.role === "solo" ? "You" : this.session.name,
+        folk: mine.folk,
+        tag: mine.tag,
         kills: this.kills,
         coins: this.earned,
         downs: this.downs,
@@ -1791,8 +1838,11 @@ export class Game {
     if (this.session.role === "host") {
       for (const remote of this.session.remotes.values()) {
         if (rows.length >= 6) break;
+        const look = chip(remote.folk);
         rows.push({
           name: remote.name,
+          folk: look.folk,
+          tag: look.tag,
           kills: remote.kills,
           coins: remote.earned,
           downs: remote.downs,
@@ -1988,26 +2038,41 @@ export class Game {
   private markImpact(x: number, y: number, z: number, dir: THREE.Vector3): void {
     let slot = this.impacts.find((mark) => mark.life <= 0);
     if (!slot) {
-      const mesh = new THREE.Mesh(
-        new THREE.RingGeometry(0.07, 0.16, 24),
-        new THREE.MeshBasicMaterial({ color: 0xffe14a, side: THREE.DoubleSide, depthTest: true }),
-      );
-      mesh.visible = false;
-      mesh.renderOrder = 3;
-      this.scene.add(mesh);
-      slot = { mesh, life: 0 };
-      this.impacts.push(slot);
+      if (this.impacts.length < 48) {
+        const mat = new THREE.MeshBasicMaterial({
+          map: SCORCH,
+          color: 0x1a1816,
+          transparent: true,
+          opacity: 0.62,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+        });
+        const mesh = new THREE.Mesh(new THREE.CircleGeometry(0.045, 12), mat);
+        mesh.visible = false;
+        mesh.renderOrder = 2;
+        this.scene.add(mesh);
+        slot = { mesh, mat, life: 0 };
+        this.impacts.push(slot);
+      } else {
+        slot = this.impacts.reduce((oldest, mark) => (mark.life < oldest.life ? mark : oldest));
+      }
     }
-    slot.life = 4;
+    slot.life = 9;
+    slot.mat.opacity = 0.62;
     slot.mesh.visible = true;
-    slot.mesh.position.set(x - dir.x * 0.045, y - dir.y * 0.045, z - dir.z * 0.045);
+    slot.mesh.position.set(x - dir.x * 0.02, y - dir.y * 0.02, z - dir.z * 0.02);
     slot.mesh.lookAt(x - dir.x * 2, y - dir.y * 2, z - dir.z * 2);
+    this.burst(x, y, z, 0x6a5e52, 3);
   }
 
   private tickImpacts(dt: number): void {
     for (const mark of this.impacts) {
       if (mark.life <= 0) continue;
       mark.life -= dt;
+      const fade = mark.life < 2.2 ? Math.max(0, mark.life / 2.2) : 1;
+      mark.mat.opacity = 0.62 * fade;
       if (mark.life <= 0) mark.mesh.visible = false;
     }
   }
@@ -2088,7 +2153,8 @@ export class Game {
     g.add(floor);
     this.menuFolk = FOLK.map((look, i) => {
       const rig = buildFolk(look.id);
-      rig.group.position.set(4.05 + i * 0.82, 0, 0.15);
+      const span = (FOLK.length - 1) * 0.72;
+      rig.group.position.set(4.55 - span / 2 + i * 0.72, 0, 0.15);
       g.add(rig.group);
       return rig;
     });
@@ -2098,15 +2164,15 @@ export class Game {
     g.add(hemi, sun);
     this.scene.add(g);
     this.menuGroup = g;
-    this.camera.position.set(4.2, 1.38, 3.45);
-    this.camera.lookAt(4.2, 0.78, 0);
+    this.camera.position.set(4.55, 1.55, 4.35);
+    this.camera.lookAt(4.55, 0.95, 0);
   }
 
   private animateMenu(dt: number): void {
     this.time += dt;
     for (const rig of this.menuFolk) poseFolk(rig, this.time + rig.group.position.x, { moving: true, airborne: false, down: false });
-    this.camera.position.set(4.2 + Math.sin(this.time * 0.25) * 0.06, 1.38, 3.45);
-    this.camera.lookAt(4.2, 0.78, 0);
+    this.camera.position.set(4.55 + Math.sin(this.time * 0.25) * 0.06, 1.55, 4.35);
+    this.camera.lookAt(4.55, 0.95, 0);
   }
 
   private clearWorld(): void {
