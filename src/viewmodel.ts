@@ -341,12 +341,13 @@ export function buildGun(id: WeaponId | "revolver", colors?: HandOptions): Viewm
     pivot.add(support);
   }
   root.position.copy(hold);
-  const adsHold = new THREE.Vector3(-sightAt.x, -sightAt.y, -0.28);
+  const adsBack = id === "sidearm" ? -0.31 : id === "revolver" ? -0.48 : id === "smg" ? -0.4 : -0.34;
+  const adsHold = new THREE.Vector3(-sightAt.x, -sightAt.y, adsBack);
   const aimDist = Math.max(0.25, -(hold.z + muzzle.z));
   const aimYaw = Math.atan2(hold.x + muzzle.x, aimDist);
   const aimPitch = Math.atan2(-(hold.y + muzzle.y), aimDist);
-  const adsDist = Math.max(0.25, -(adsHold.z + muzzle.z));
-  const adsPitch = Math.atan2(-(adsHold.y + muzzle.y + 0.04), adsDist);
+  const adsDist = Math.max(0.25, -(adsHold.z + sightAt.z));
+  const adsPitch = Math.atan2(-(adsHold.y + sightAt.y), adsDist);
   const pose = (fraction: number, shotgun: boolean) => {
     const pump = pivot.children.find((child) => child.userData.pump) as THREE.Mesh | undefined;
     if (fraction <= 0.001) {
