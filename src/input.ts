@@ -351,6 +351,12 @@ export class Input {
     return this.adsMode === "hold" ? this.adsHeld : this.adsLatched;
   }
 
+  forceAim(on: boolean): void {
+    this.adsMode = "toggle";
+    this.adsLatched = on;
+    document.getElementById("btn-ads")?.classList.toggle("on", on);
+  }
+
   pollMove(): { x: number; y: number } {
     let x = this.moveX;
     let y = this.moveY;

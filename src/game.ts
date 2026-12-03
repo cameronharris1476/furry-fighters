@@ -54,7 +54,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { dressMap, surfaceMaterial, takeViewArm } from "./models";
+import { dressMap, surfaceMaterial } from "./models";
 import { Hud, type HudState, type ShopModel } from "./ui";
 import { buildGun, type Viewmodel } from "./viewmodel";
 import { createRagdoll, stepRagdoll, type Ragdoll } from "./ragdoll";
@@ -394,6 +394,7 @@ export class Game {
   private fireSensitivity = 0.9;
   private aim: AimSettings = loadAim();
   private adsBlend = 0;
+  private toolPreview = false;
   private assistSlow = 1;
   private assistYaw = 0;
   private assistPitch = 0;
@@ -744,17 +745,19 @@ export class Game {
       this.view.pose(frac, gun.id === "shotgun");
       const bob = moving ? 1 : 0;
       const hold = this.view.hold;
-      this.view.root.position.x = hold.x + Math.sin(this.time * 8) * 0.012 * bob;
+      const aimed = this.view.adsHold;
+      const ads = this.adsBlend;
       const idle = this.reduced ? 0 : Math.sin(this.time * 2.2) * 0.005;
-      this.view.root.position.y = hold.y + Math.abs(Math.cos(this.time * 8)) * -0.01 * bob - this.kick * 0.02 + (moving ? Math.sin(this.time * 9) * 0.012 : idle);
-      this.view.root.position.z = hold.z - this.kick * 0.08;
+      this.view.root.position.x = THREE.MathUtils.lerp(hold.x, aimed.x, ads) + Math.sin(this.time * 8) * 0.012 * bob * (1 - ads);
+      this.view.root.position.y = THREE.MathUtils.lerp(hold.y, aimed.y, ads) + Math.abs(Math.cos(this.time * 8)) * -0.01 * bob * (1 - ads) - this.kick * 0.02 + (moving ? Math.sin(this.time * 9) * 0.012 : idle) * (1 - ads);
+      this.view.root.position.z = THREE.MathUtils.lerp(hold.z, aimed.z, ads) - this.kick * 0.08;
       this.view.root.rotation.order = "YXZ";
-      this.view.root.rotation.y = this.view.aimYaw;
-      this.view.root.rotation.x = this.view.aimPitch + this.kick * 0.22;
+      this.view.root.rotation.y = this.view.aimYaw * (1 - ads);
+      this.view.root.rotation.x = this.view.aimPitch * (1 - ads) + this.kick * 0.22;
       this.view.root.rotation.z = 0;
       this.view.flash.visible = this.flashT > 0 && frac <= 0;
       const reaching = this.reviveHeld && !this.hostDown && !!this.revivePrompt().label;
-      this.view.root.visible = !this.repairing && this.swingU < 0 && !reaching;
+      this.view.root.visible = !this.toolPreview && !this.repairing && this.swingU < 0 && !reaching;
     }
   }
 
@@ -791,6 +794,12 @@ export class Game {
     if (!this.hammer) return;
     const elbow = this.hammer.getObjectByName("elbow");
     const wrist = this.hammer.getObjectByName("wrist");
+    if (this.toolPreview && elbow && wrist) {
+      this.hammer.visible = true;
+      elbow.rotation.x = 0.5;
+      wrist.rotation.x = 0.2;
+      return;
+    }
     this.hammer.visible = fixing && !reaching && !!elbow && !!wrist;
     if (!this.hammer.visible || !elbow || !wrist) return;
     const u = this.swingU < 0 ? 0 : Math.min(1, this.swingU);
@@ -849,7 +858,7 @@ export class Game {
     face.rotation.z = Math.PI / 2;
     face.position.set(0.054, -0.01, -0.19);
     const folk = folkById(this.folkId);
-    const grip = takeViewArm("R", { skin: folk.skin, shirt: folk.shirt }) ?? createHand(0.015, { sleeve: true, fur: folk.skin, sleeveColor: folk.shirt });
+    const grip = createHand(0.015, { sleeve: true, arm: true, fur: folk.skin, sleeveColor: new THREE.Color(folk.shirt).multiplyScalar(0.4).getHex() });
     grip.position.set(0, -0.01, -0.09);
     wrist.add(grip, handle, wrap, head, face);
     elbow.add(wrist);
@@ -3831,8 +3840,30 @@ export class Game {
         return report;
       },
       lookAt: (kind?: EnemyKind) => game.lookAt(kind),
+      equip: (id: WeaponId) => game.equip(id, true),
+      viewDebug: () => {
+        const view = game.view;
+        if (!view) return null;
+        const muzzle = view.root.getObjectByName("muzzle");
+        const at = new THREE.Vector3();
+        muzzle?.getWorldPosition(at);
+        game.camera.worldToLocal(at);
+        return {
+          aimYaw: view.aimYaw,
+          aimPitch: view.aimPitch,
+          hold: view.hold.toArray(),
+          ads: view.adsHold.toArray(),
+          muzzleCam: at.toArray(),
+        };
+      },
+      ads: (on: boolean) => game.input.forceAim(on),
+      showHammer: (on: boolean) => {
+        game.toolPreview = on;
+      },
       hideGun: () => {
+        game.toolPreview = false;
         if (game.view) game.view.root.visible = false;
+        if (game.hammer) game.hammer.visible = false;
       },
       turnGun: () => {
         const view = game.view;

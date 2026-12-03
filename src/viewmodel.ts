@@ -1,12 +1,13 @@
 import * as THREE from "three";
 import type { WeaponId } from "./balance";
 import { createHand, type HandOptions } from "./hands";
-import { takeGunModel, takeViewArm } from "./models";
+import { takeGunModel } from "./models";
 
 export interface Viewmodel {
   root: THREE.Group;
   flash: THREE.Mesh;
   hold: THREE.Vector3;
+  adsHold: THREE.Vector3;
   aimYaw: number;
   aimPitch: number;
   pose: (fraction: number, shotgun: boolean) => void;
@@ -61,19 +62,56 @@ function flashAt(root: THREE.Object3D, owned: Bag, muzzle: THREE.Vector3): THREE
 
 const _tip = new THREE.Vector3();
 
-function mountGlb(root: THREE.Object3D, model: THREE.Object3D): THREE.Vector3 {
+function endSpread(model: THREE.Object3D, end: "min" | "max"): number {
+  model.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(model);
+  const span = Math.max(0.001, box.max.z - box.min.z);
+  const limit = end === "min" ? box.min.z + span * 0.2 : box.max.z - span * 0.2;
+  const cx = (box.min.x + box.max.x) / 2;
+  const cy = (box.min.y + box.max.y) / 2;
+  let sum = 0;
+  let n = 0;
+  model.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    const pos = mesh.isMesh ? mesh.geometry?.getAttribute("position") : null;
+    if (!mesh.isMesh || !pos) return;
+    mesh.updateWorldMatrix(true, false);
+    for (let i = 0; i < pos.count; i += 3) {
+      _tip.fromBufferAttribute(pos as THREE.BufferAttribute, i).applyMatrix4(mesh.matrixWorld);
+      const onEnd = end === "min" ? _tip.z <= limit : _tip.z >= limit;
+      if (!onEnd) continue;
+      sum += Math.hypot(_tip.x - cx, _tip.y - cy);
+      n += 1;
+    }
+  });
+  return n ? sum / n : 1;
+}
+
+/** Long axis down -Z, thin end (muzzle) forward, butt at z = 0. */
+function mountGlb(root: THREE.Object3D, model: THREE.Object3D, length: number): THREE.Vector3 {
+  model.position.set(0, 0, 0);
+  model.rotation.set(0, 0, 0);
+  model.scale.set(1, 1, 1);
+  model.updateMatrixWorld(true);
+  const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+  if (size.x >= size.y && size.x >= size.z) model.rotateY(Math.PI / 2);
+  else if (size.y >= size.z) model.rotateX(-Math.PI / 2);
+  model.updateMatrixWorld(true);
+  if (endSpread(model, "max") < endSpread(model, "min")) model.rotateY(Math.PI);
+  model.updateMatrixWorld(true);
+  const span = new THREE.Box3().setFromObject(model);
+  const len = Math.max(0.001, span.max.z - span.min.z);
+  model.scale.multiplyScalar(length / len);
+  model.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(model);
+  model.position.x -= (box.min.x + box.max.x) / 2;
+  model.position.y -= box.min.y;
+  model.position.z -= box.max.z;
   root.add(model);
   root.updateMatrixWorld(true);
-  const box0 = new THREE.Box3().setFromObject(model);
-  if (barrelTip(model, root).z > (box0.min.z + box0.max.z) / 2) model.rotateY(Math.PI);
-  root.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(model);
-  const size = box.getSize(new THREE.Vector3());
-  model.position.x -= (box.min.x + box.max.x) * 0.5;
-  model.position.y -= box.min.y + size.y * 0.28;
-  model.position.z -= box.max.z;
-  root.updateMatrixWorld(true);
-  return barrelTip(model, root);
+  const laid = new THREE.Box3().setFromObject(model);
+  const height = laid.max.y - laid.min.y;
+  return new THREE.Vector3((laid.min.x + laid.max.x) / 2, laid.max.y - height * 0.28, laid.min.z);
 }
 
 function barrelTip(model: THREE.Object3D, space: THREE.Object3D): THREE.Vector3 {
@@ -220,28 +258,17 @@ export function buildGun(id: WeaponId, colors?: HandOptions): Viewmodel {
   const owned = bag();
   let muzzle = new THREE.Vector3(0, 0.04, -0.24);
   let hold = new THREE.Vector3(0.28, -0.24, -0.48);
+  const length = id === "rifle" ? 0.58 : id === "shotgun" ? 0.5 : id === "smg" ? 0.42 : 0.3;
   const glb = takeGunModel(id);
-  if (glb && id === "shotgun") {
-    muzzle = mountGlb(root, glb);
-    hold = new THREE.Vector3(0.18, -0.16, -0.22);
-    const pumpMat = woodMaterial();
-    const pumpGeo = new THREE.CylinderGeometry(0.02, 0.02, 0.08, 12);
-    pumpGeo.rotateX(Math.PI / 2);
-    owned.mats.push(pumpMat);
-    owned.geos.push(pumpGeo);
-    const pump = new THREE.Mesh(pumpGeo, pumpMat);
-    pump.position.set(muzzle.x, muzzle.y, muzzle.z * 0.42);
-    pump.userData.pump = true;
-    pump.userData.restZ = pump.position.z;
-    pump.frustumCulled = false;
-    root.add(pump);
-  } else if (glb) {
-    muzzle = mountGlb(root, glb);
+  if (glb) {
+    muzzle = mountGlb(root, glb, length);
     hold = id === "rifle"
-      ? new THREE.Vector3(0.16, -0.18, -0.34)
-      : id === "smg"
-        ? new THREE.Vector3(0.22, -0.2, -0.4)
-        : new THREE.Vector3(0.26, -0.24, -0.46);
+      ? new THREE.Vector3(0.2, -0.2, -0.36)
+      : id === "shotgun"
+        ? new THREE.Vector3(0.2, -0.18, -0.34)
+        : id === "smg"
+          ? new THREE.Vector3(0.22, -0.2, -0.38)
+          : new THREE.Vector3(0.24, -0.2, -0.4);
   } else {
     muzzle = buildPistolBoxes(root, owned);
   }
@@ -272,20 +299,22 @@ export function buildGun(id: WeaponId, colors?: HandOptions): Viewmodel {
   muzzleEmpty.position.copy(muzzle);
   pivot.add(muzzleEmpty);
   const flash = flashAt(muzzleEmpty, owned, new THREE.Vector3());
-  const tint = { skin: colors?.fur ?? 0xe07a32, shirt: colors?.sleeveColor ?? 0xc4452d };
-  const grip = takeViewArm("R", tint);
-  if (grip) {
-    grip.position.set(0.0, 0.02, -0.02);
-    pivot.add(grip);
-  }
+  const sleeve = new THREE.Color(colors?.sleeveColor ?? 0x6a3a32).multiplyScalar(0.38).getHex();
+  const fur = new THREE.Color(colors?.fur ?? 0x8a5a3a).multiplyScalar(0.7).getHex();
+  const grip = createHand(0.011, { sleeve: true, arm: true, fur, sleeveColor: sleeve });
+  grip.scale.setScalar(0.7);
+  grip.rotation.set(Math.PI / 2, 0.15, 0.2);
+  grip.position.set(0.01, 0.16, -0.015);
+  pivot.add(grip);
   if (id !== "sidearm") {
-    const support = takeViewArm("L", tint);
-    if (support) {
-      support.position.set(-0.02, 0.01, id === "rifle" ? -0.1 : -0.03);
-      pivot.add(support);
-    }
+    const support = createHand(0.01, { sleeve: true, arm: true, fur, sleeveColor: sleeve });
+    support.scale.setScalar(0.62);
+    support.rotation.set(0.15, Math.PI, 0.35);
+    support.position.set(-0.01, 0.09, muzzle.z * 0.38);
+    pivot.add(support);
   }
   root.position.copy(hold);
+  const adsHold = new THREE.Vector3(-muzzle.x, -muzzle.y - 0.006, -0.48);
   const aimDist = 2.4;
   const aimYaw = Math.atan2(hold.x + muzzle.x, aimDist);
   const aimPitch = Math.atan2(-(hold.y + muzzle.y), aimDist);
@@ -332,6 +361,7 @@ export function buildGun(id: WeaponId, colors?: HandOptions): Viewmodel {
     root,
     flash,
     hold,
+    adsHold,
     aimYaw,
     aimPitch,
     pose,

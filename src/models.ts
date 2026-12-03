@@ -682,11 +682,6 @@ export function takeGunModel(id: WeaponId): THREE.Object3D | null {
   const gltf = cache.get(MODEL[id]);
   if (!gltf) return null;
   const object = gltf.scene.clone(true);
-  const box = new THREE.Box3().setFromObject(object);
-  const size = box.getSize(new THREE.Vector3());
-  const longest = Math.max(size.x, size.y, size.z) || 1;
-  object.scale.multiplyScalar(0.42 / longest);
-  object.rotation.y = Math.PI / 2;
   object.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (mesh.isMesh) mesh.frustumCulled = false;

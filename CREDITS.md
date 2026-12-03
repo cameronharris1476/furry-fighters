@@ -17,7 +17,7 @@ Enemy bodies are textured characters generated with Tripo AI (https://tripo3d.ai
 
 - Quaternius, CC0, via the 2022 copies in https://github.com/trebeljahr/quaternius-showcase (newer Quaternius packs use the Quaternius Asset License, which is not CC0, so they are not in the game). Pack pages that still link the CC0 deed: https://creativecommons.org/publicdomain/zero/1.0/
   - Ultimate Animated Animals: Fox, Bull (used as the bear and the Chud boss), Wolf (thrower and Nyx), Husky (cat stand-in; that pack has no cat or raccoon).
-  - Modular Men: Farmer, recolored per teammate. The first-person arms are this farmer's skinned arms and hands, cut out of the body mesh and posed on the grip. https://quaternius.com/packs/ultimatemodularcharacters.html
+  - Modular Men: Farmer, recolored per teammate. https://quaternius.com/packs/ultimatemodularcharacters.html The farmer skeleton's rest pose did not survive a first-person cutout (the arms aimed straight up), so the viewmodel hands are small gloved meshes in the shirt color instead.
   - Survival Kit: Pistol and Shotgun viewmodels. https://quaternius.com/packs/survival.html
   - Sci-fi Modular Guns: SMG_1 (`public/assets/guns/smg.glb`) and AR_3 (`public/assets/guns/rifle.glb`). https://quaternius.com/packs/scifimodularguns.html
   - Medieval Village: crate, barrel, fence, bags (sandbag stacks). https://quaternius.com/packs/medievalvillage.html

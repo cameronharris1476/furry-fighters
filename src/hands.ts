@@ -80,7 +80,7 @@ export function createHand(gripRadius = 0.014, opts: HandOptions = {}): THREE.Gr
       const rad = 0.008 - s * 0.001;
       const geo = new THREE.CapsuleGeometry(rad, Math.max(0.006, lengths[s] - rad), 3, 6);
       geo.rotateZ(Math.PI / 2);
-      const seg = piece(geo, s === 2 ? fur : leather);
+      const seg = piece(geo, leather);
       const reach = dist + lengths[s] * 0.35;
       seg.position.set(Math.sin(angle) * reach, Math.cos(angle) * reach, z);
       seg.rotation.z = -angle;
@@ -102,15 +102,16 @@ export function createHand(gripRadius = 0.014, opts: HandOptions = {}): THREE.Gr
   hand.add(wrist);
   if (opts.sleeve !== false) {
     const sleeveMat = new THREE.MeshStandardMaterial({ color: sleeveHex, roughness: 0.72, metalness: 0 });
-    const sleeve = piece(new THREE.CylinderGeometry(0.024, 0.02, 0.034, 10), sleeveMat);
+    const sleeve = piece(new THREE.CylinderGeometry(0.02, 0.017, 0.028, 10), sleeveMat);
     sleeve.rotation.x = Math.PI / 2;
-    sleeve.position.set(0, gripRadius + 0.01, 0.068);
+    sleeve.position.set(0, gripRadius + 0.008, 0.055);
     hand.add(sleeve);
   }
   if (opts.arm) {
-    const forearm = piece(new THREE.CylinderGeometry(0.026, 0.022, 0.1, 10), fur);
+    const cloth = new THREE.MeshStandardMaterial({ color: sleeveHex, roughness: 0.78, metalness: 0 });
+    const forearm = piece(new THREE.CylinderGeometry(0.018, 0.016, 0.07, 10), cloth);
     forearm.rotation.x = Math.PI / 2;
-    forearm.position.set(0, gripRadius + 0.004, 0.12);
+    forearm.position.set(0, gripRadius + 0.006, 0.095);
     hand.add(forearm);
   }
   return hand;

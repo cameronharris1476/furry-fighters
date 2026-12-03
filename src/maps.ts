@@ -76,13 +76,45 @@ function coverKind(color: number, w: number, h: number, depth: number): CoverId 
   return "crate";
 }
 
-function placeCover(d: Draft, id: CoverId, x: number, z: number, w: number, h: number, depth: number): THREE.Box3 | null {
+function contactShadow(d: Draft, x: number, z: number, radius: number): void {
+  const geo = new THREE.CircleGeometry(Math.max(0.18, radius), 14);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshBasicMaterial({ color: 0x140e0a, transparent: true, opacity: 0.38, depthWrite: false });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(x, 0.025, z);
+  mesh.receiveShadow = true;
+  d.group.add(mesh);
+  disposables.push(geo, mat);
+}
+
+function placeCover(d: Draft, id: CoverId, x: number, z: number, w: number, h: number, depth: number, yaw = 0): THREE.Box3 | null {
   const mesh = takeCover(id, w, h, depth);
   if (!mesh) return null;
+  mesh.rotation.y += yaw;
   mesh.position.x += x;
   mesh.position.z += z;
   d.group.add(mesh);
+  contactShadow(d, x, z, Math.max(w, depth) * 0.42);
   return new THREE.Box3().setFromObject(mesh);
+}
+
+function coverCluster(d: Draft, x: number, z: number): void {
+  const yaw = (n: number) => n * 0.7;
+  placeCover(d, "crate", x, z, 0.85, 0.7, 0.75, yaw(1));
+  placeCover(d, "crate", x + 1.7, z - 0.2, 0.7, 0.55, 0.62, yaw(2));
+  const top = takeCover("crate", 0.55, 0.42, 0.5);
+  if (top) {
+    top.position.set(x + 0.05, 0.7, z);
+    top.rotation.y = 0.4;
+    d.group.add(top);
+  }
+  placeCover(d, "barrel", x + 1.15, z + 0.35, 0.55, 0.7, 0.55, 0.2);
+  placeCover(d, "log", x - 1.2, z + 0.55, 1.5, 0.38, 0.42, 0.3);
+  placeCover(d, "rock", x + 0.9, z - 0.85, 0.7, 0.45, 0.6, 1.1);
+  placeCover(d, "rock", x + 1.45, z - 0.55, 0.4, 0.28, 0.38, 0.4);
+  for (let i = 0; i < 4; i++) {
+    placeCover(d, "bags", x - 0.7 + i * 0.48, z - 1.15, 0.55, 0.32, 0.42, i * 0.15);
+  }
 }
 
 function solid(d: Draft, color: number, x: number, z: number, w: number, depth: number, h: number): void {
@@ -473,6 +505,9 @@ function beach(): MapRuntime {
   d.group.add(ocean);
   disposables.push(ocean.geometry);
 
+  coverCluster(d, -5.4, -7.1);
+  coverCluster(d, 7.2, 5.4);
+  coverCluster(d, -15.5, 3.2);
   finish(d);
   d.group.add(skyDome(0x7ec8ff, 0xf6d7a4));
   const hemi = new THREE.HemisphereLight(0xfff4dc, 0xc4a36e, 0.72);
@@ -597,6 +632,8 @@ function swamp(): MapRuntime {
 
   d.group.add(groundSheet(0x4a5840, 0x2f3b2c, 60, 60, 0.015));
   finish(d);
+  coverCluster(d, 8.5, 6.5);
+  coverCluster(d, -9.2, -8.4);
   d.group.add(skyDome(0x6d8a74, 0x1c2820));
   const hemi = new THREE.HemisphereLight(0xd5e7cf, 0x3a4a34, 0.62);
   const sun = new THREE.DirectionalLight(0xe7f0dc, 0.7);
@@ -767,6 +804,8 @@ function club(reducedMotion: boolean): MapRuntime {
   const sweepB = new THREE.SpotLight(0x3de7ff, 5, 22, 0.7, 0.5, 1);
   sweepB.position.set(4, 4.4, 2);
   sweepB.target.position.set(0, 0, 2);
+  coverCluster(d, -6.5, 6.2);
+  coverCluster(d, 7.4, -5.5);
   d.group.add(hemi, dim, pink, cyan, amber, lime, strobe, sweepA, sweepA.target, sweepB, sweepB.target);
   neon(d.group, 0xff4fa3, -4, 3.9, 6, 6, 0.08, 0.08);
   neon(d.group, 0x39e7ff, 4, 3.9, -2, 5, 0.08, 0.08);
