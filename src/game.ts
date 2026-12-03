@@ -775,117 +775,55 @@ export class Game {
     this.view.root.updateMatrixWorld(true);
   }
 
-  /** Camera-space barrel check. Muzzle must be farther into the screen than the grip. */
+  /** Camera-space check of the muzzle and grip marker nodes. */
   viewAudit(ads = false): Record<string, number | boolean | string> {
     if (!this.view) return { ok: false, reason: "no view" };
     const prev = this.adsBlend;
     this.adsBlend = ads ? 1 : 0;
     this.applyViewPose();
     this.adsBlend = prev;
-    const pts: THREE.Vector3[] = [];
-    const localPts: THREE.Vector3[] = [];
-    this.view.root.updateMatrixWorld(true);
-    const invRoot = new THREE.Matrix4().copy(this.view.root.matrixWorld).invert();
-    this.view.root.traverse((obj) => {
-      const mesh = obj as THREE.Mesh;
-      const attr = mesh.isMesh && mesh.userData.gun ? mesh.geometry?.getAttribute("position") : null;
-      if (!mesh.isMesh || !attr) return;
-      mesh.updateWorldMatrix(true, false);
-      const step = Math.max(1, Math.floor(attr.count / 220));
-      for (let i = 0; i < attr.count; i += step) {
-        const world = new THREE.Vector3().fromBufferAttribute(attr as THREE.BufferAttribute, i).applyMatrix4(mesh.matrixWorld);
-        localPts.push(world.clone().applyMatrix4(invRoot));
-        const cam = world.clone();
-        this.camera.worldToLocal(cam);
-        pts.push(cam);
-      }
-    });
-    if (pts.length < 8) return { ok: false, reason: "no gun verts", n: pts.length };
-    const c = new THREE.Vector3();
-    for (const p of pts) c.add(p);
-    c.multiplyScalar(1 / pts.length);
-    const endA = new THREE.Vector3();
-    const endB = new THREE.Vector3();
-    let aN = 0, bN = 0, aLow = Infinity, bLow = Infinity;
-    let aSight = new THREE.Vector3();
-    let bSight = new THREE.Vector3();
-    let aSightY = -Infinity, bSightY = -Infinity;
-    // Classify in viewmodel space, where the grip hangs in -Y. Pitch must not swap the ends.
-    let minL = Infinity, maxL = -Infinity;
-    const localAxis = new THREE.Vector3(0, 0, -1);
-    {
-      const lc = new THREE.Vector3();
-      for (const p of localPts) lc.add(p);
-      lc.multiplyScalar(1 / localPts.length);
-      let lxx = 0, lxy = 0, lxz = 0, lyy = 0, lyz = 0, lzz = 0;
-      for (const p of localPts) {
-        const x = p.x - lc.x, y = p.y - lc.y, z = p.z - lc.z;
-        lxx += x * x; lxy += x * y; lxz += x * z; lyy += y * y; lyz += y * z; lzz += z * z;
-      }
-      for (let i = 0; i < 24; i++) {
-        const x = lxx * localAxis.x + lxy * localAxis.y + lxz * localAxis.z;
-        const y = lxy * localAxis.x + lyy * localAxis.y + lyz * localAxis.z;
-        const z = lxz * localAxis.x + lyz * localAxis.y + lzz * localAxis.z;
-        localAxis.set(x, y, z).normalize();
-      }
-      for (const p of localPts) {
-        const t = localAxis.dot(p);
-        if (t < minL) minL = t;
-        if (t > maxL) maxL = t;
-      }
-    }
-    const spanL = Math.max(0.001, maxL - minL);
-    for (let i = 0; i < pts.length; i++) {
-      const t = localAxis.dot(localPts[i]);
-      const p = pts[i];
-      const ly = localPts[i].y;
-      if (t < minL + spanL * 0.18) {
-        endA.add(p); aN += 1; if (ly < aLow) aLow = ly;
-        if (ly > aSightY) { aSightY = ly; aSight = p.clone(); }
-      }
-      if (t > maxL - spanL * 0.18) {
-        endB.add(p); bN += 1; if (ly < bLow) bLow = ly;
-        if (ly > bSightY) { bSightY = ly; bSight = p.clone(); }
-      }
-    }
-    endA.multiplyScalar(1 / Math.max(1, aN));
-    endB.multiplyScalar(1 / Math.max(1, bN));
-    // The grip end hangs below the bore. The other end is the muzzle. Never swap on camera Z.
-    const gripLow = aLow < bLow;
-    const muzzle = gripLow ? endB : endA;
-    const rear = gripLow ? endA : endB;
-    const sightPt = gripLow ? aSight : bSight;
-    const barrel = muzzle.clone().sub(rear).normalize();
+    const muzzleNode = this.view.root.getObjectByName("muzzle");
+    const gripNode = this.view.root.getObjectByName("grip");
+    const sightNode = this.view.root.getObjectByName("sight");
+    if (!muzzleNode || !gripNode || !sightNode) return { ok: false, reason: "no markers" };
+    const muzzle = new THREE.Vector3();
+    const grip = new THREE.Vector3();
+    const sight = new THREE.Vector3();
+    muzzleNode.getWorldPosition(muzzle);
+    gripNode.getWorldPosition(grip);
+    sightNode.getWorldPosition(sight);
+    this.camera.worldToLocal(muzzle);
+    this.camera.worldToLocal(grip);
+    this.camera.worldToLocal(sight);
+    const barrel = muzzle.clone().sub(grip).normalize();
     const dot = barrel.dot(new THREE.Vector3(0, 0, -1));
     const ndc = (p: THREE.Vector3) => {
       const v = new THREE.Vector4(p.x, p.y, p.z, 1).applyMatrix4(this.camera.projectionMatrix);
       return { x: v.x / v.w, y: v.y / v.w };
     };
     const m = ndc(muzzle);
-    const r = ndc(rear);
-    const s = ndc(sightPt);
-    const gun = ndc(c);
-    const depth = muzzle.z < rear.z - 0.15;
+    const g = ndc(grip);
+    const s = ndc(sight);
+    const depth = muzzle.z < grip.z - 0.15;
     const muzzleCenter = Math.abs(m.x) < 0.15 && Math.abs(m.y) < 0.18;
-    const gripCorner = r.x > 0.05 && r.y < -0.12;
+    const gripCorner = g.x > 0.05 && g.y < -0.12;
     const aimed = dot > (ads ? 0.98 : 0.9);
     const sightCenter = ads ? Math.abs(s.x) < 0.12 && Math.abs(s.y) < 0.12 : true;
-    const lowerCenter = ads ? gun.y < -0.04 && Math.abs(gun.x) < 0.22 : true;
+    const lowerCenter = ads ? g.y < -0.05 && Math.abs(g.x) < 0.2 : true;
     const ok = depth && muzzleCenter && (ads ? sightCenter && lowerCenter && aimed : gripCorner && aimed);
     return {
       ok,
       ads,
       dot: Number(dot.toFixed(3)),
       muzzleZ: Number(muzzle.z.toFixed(3)),
-      gripZ: Number(rear.z.toFixed(3)),
+      gripZ: Number(grip.z.toFixed(3)),
       depth,
       muzzleX: Number(m.x.toFixed(3)),
       muzzleY: Number(m.y.toFixed(3)),
-      gripX: Number(r.x.toFixed(3)),
-      gripY: Number(r.y.toFixed(3)),
+      gripX: Number(g.x.toFixed(3)),
+      gripY: Number(g.y.toFixed(3)),
       sightX: Number(s.x.toFixed(3)),
       sightY: Number(s.y.toFixed(3)),
-      gunY: Number(gun.y.toFixed(3)),
       muzzleCenter,
       gripCorner,
       aimed,

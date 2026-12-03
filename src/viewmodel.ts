@@ -61,10 +61,14 @@ function flashAt(root: THREE.Object3D, owned: Bag, muzzle: THREE.Vector3): THREE
   return flash;
 }
 
-const _tip = new THREE.Vector3();
+interface GunSample {
+  /** Model-space X after the GLB node transform. Side views: +X is the muzzle on every gun. */
+  x: number;
+  p: THREE.Vector3;
+}
 
-function cloud(model: THREE.Object3D): THREE.Vector3[] {
-  const pts: THREE.Vector3[] = [];
+function gunSamples(model: THREE.Object3D): GunSample[] {
+  const out: GunSample[] = [];
   model.updateMatrixWorld(true);
   model.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
@@ -72,129 +76,91 @@ function cloud(model: THREE.Object3D): THREE.Vector3[] {
     if (!mesh.isMesh || !attr) return;
     mesh.userData.gun = true;
     mesh.updateWorldMatrix(true, false);
-    const step = Math.max(1, Math.floor(attr.count / 280));
+    const step = Math.max(1, Math.floor(attr.count / 420));
     for (let i = 0; i < attr.count; i += step) {
-      pts.push(_tip.fromBufferAttribute(attr as THREE.BufferAttribute, i).applyMatrix4(mesh.matrixWorld).clone());
+      const p = new THREE.Vector3().fromBufferAttribute(attr as THREE.BufferAttribute, i).applyMatrix4(mesh.matrixWorld);
+      out.push({ x: p.x, p });
     }
   });
-  return pts;
+  return out;
 }
 
-function mainAxis(pts: THREE.Vector3[]): THREE.Vector3 {
+function meanPoint(rows: GunSample[]): THREE.Vector3 {
   const c = new THREE.Vector3();
-  for (const p of pts) c.add(p);
-  c.multiplyScalar(1 / Math.max(1, pts.length));
-  let xx = 0, xy = 0, xz = 0, yy = 0, yz = 0, zz = 0;
-  for (const p of pts) {
-    const x = p.x - c.x, y = p.y - c.y, z = p.z - c.z;
-    xx += x * x; xy += x * y; xz += x * z; yy += y * y; yz += y * z; zz += z * z;
-  }
-  const v = new THREE.Vector3(1, 0.15, 0.05).normalize();
-  for (let i = 0; i < 28; i++) {
-    const x = xx * v.x + xy * v.y + xz * v.z;
-    const y = xy * v.x + yy * v.y + yz * v.z;
-    const z = xz * v.x + yz * v.y + zz * v.z;
-    v.set(x, y, z).normalize();
-  }
-  return v;
+  for (const row of rows) c.add(row.p);
+  return c.multiplyScalar(1 / Math.max(1, rows.length));
 }
 
-/** Lowest Y on one end of the bore. The grip and magazine hang below the muzzle end. */
-function endHang(pts: THREE.Vector3[], end: "min" | "max"): number {
-  let min = Infinity, max = -Infinity;
-  for (const p of pts) {
-    if (p.z < min) min = p.z;
-    if (p.z > max) max = p.z;
-  }
-  const span = Math.max(0.001, max - min);
-  const limit = end === "min" ? min + span * 0.22 : max - span * 0.22;
-  let low = Infinity;
-  for (const p of pts) {
-    const on = end === "min" ? p.z <= limit : p.z >= limit;
-    if (on && p.y < low) low = p.y;
-  }
-  return low;
-}
-
-function lowestOnRear(pts: THREE.Vector3[], z0: number, z1: number): THREE.Vector3 {
-  let best: THREE.Vector3 | null = null;
-  for (const p of pts) {
-    if (p.z < z0 || p.z > z1) continue;
-    if (!best || p.y < best.y) best = p.clone();
-  }
-  return best ?? new THREE.Vector3(0, -0.04, (z0 + z1) / 2);
-}
-
-/** Barrel along local -Z. The muzzle is the far end; the grip sits at z ≈ 0. */
+/**
+ * Barrel along parent -Z, grip hanging in -Y.
+ * Muzzle and grip are the real authored points, not whichever end of the bounding box is farther.
+ */
 function mountGlb(root: THREE.Object3D, model: THREE.Object3D, length: number): { muzzle: THREE.Vector3; grip: THREE.Vector3; sight: THREE.Vector3 } {
   model.position.set(0, 0, 0);
   model.rotation.set(0, 0, 0);
   model.scale.set(1, 1, 1);
   model.updateMatrixWorld(true);
-  const axis = mainAxis(cloud(model));
-  model.quaternion.setFromUnitVectors(axis, new THREE.Vector3(0, 0, -1));
+  const pts = gunSamples(model);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  for (const row of pts) {
+    if (row.x < minX) minX = row.x;
+    if (row.x > maxX) maxX = row.x;
+  }
+  const span = Math.max(1e-6, maxX - minX);
+  const tipRows = pts.filter((row) => row.x > maxX - span * 0.05);
+  const tip = meanPoint(tipRows);
+  const rearRows = pts.filter((row) => row.x < minX + span * 0.2);
+  rearRows.sort((a, b) => Math.abs(a.p.y - tip.y) - Math.abs(b.p.y - tip.y));
+  const bore = meanPoint(rearRows.slice(0, Math.max(4, Math.floor(rearRows.length * 0.3))));
+  const handleRows = pts.filter((row) => row.x > minX + span * 0.05 && row.x < minX + span * 0.5);
+  let low = Infinity;
+  for (const row of handleRows) if (row.p.y < low) low = row.p.y;
+  const palm = handleRows.filter((row) => row.p.y < low + Math.max(0.02, (tip.y - low) * 0.35));
+  const bottom = meanPoint(palm.length ? palm : handleRows);
+  // Mid-grip, so the barrel axis stays the bore and the marker still sits below it.
+  const gripLocal = bore.clone().lerp(bottom, 0.12);
+
+  const barrel = tip.clone().sub(bore).normalize();
+  const down = gripLocal.clone().sub(bore);
+  down.addScaledVector(barrel, -down.dot(barrel));
+  if (down.lengthSq() < 1e-8) down.set(0, -1, 0);
+  down.normalize();
+  const aim = new THREE.Quaternion().setFromUnitVectors(barrel, new THREE.Vector3(0, 0, -1));
+  const aimedDown = down.clone().applyQuaternion(aim);
+  const roll = -Math.atan2(aimedDown.x, -aimedDown.y);
+  model.quaternion.copy(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), roll)).multiply(aim);
   model.updateMatrixWorld(true);
-  const laidPts = cloud(model);
-  // Grip hangs down. If the far end is the low one, the muzzle is facing the camera.
-  if (endHang(laidPts, "min") < endHang(laidPts, "max")) model.rotateOnWorldAxis(new THREE.Vector3(0, 1, 0), Math.PI);
+  const at = (local: THREE.Vector3) => model.localToWorld(local.clone());
+  if (at(gripLocal).y > at(bore).y) model.rotateOnWorldAxis(new THREE.Vector3(0, 0, 1), Math.PI);
   model.updateMatrixWorld(true);
-  const span = new THREE.Box3().setFromObject(model);
-  const len = Math.max(0.001, span.max.z - span.min.z);
-  model.scale.multiplyScalar(length / len);
+  if (at(tip).z > at(bore).z) model.rotateOnWorldAxis(new THREE.Vector3(0, 1, 0), Math.PI);
   model.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(model);
-  model.position.x -= (box.min.x + box.max.x) / 2;
-  model.position.y -= box.min.y + (box.max.y - box.min.y) * 0.35;
-  model.position.z -= box.max.z;
+  const laid = new THREE.Box3().setFromObject(model);
+  model.scale.multiplyScalar(length / Math.max(0.001, laid.max.z - laid.min.z));
+  model.updateMatrixWorld(true);
+  const fitted = new THREE.Box3().setFromObject(model);
+  const boreNow = at(bore);
+  const backZ = Math.max(at(tip).z, boreNow.z);
+  model.position.x -= (fitted.min.x + fitted.max.x) / 2;
+  model.position.y -= boreNow.y;
+  model.position.z -= backZ;
   root.add(model);
   root.updateMatrixWorld(true);
-  const laid = new THREE.Box3().setFromObject(model);
-  const fitted = cloud(model);
-  const muzzle = new THREE.Vector3(0, (laid.min.y + laid.max.y) * 0.5, laid.min.z);
-  const grip = lowestOnRear(fitted, laid.max.z - (laid.max.z - laid.min.z) * 0.28, laid.max.z);
-  grip.y += 0.02;
-  const sight = new THREE.Vector3(0, laid.max.y - (laid.max.y - laid.min.y) * 0.08, laid.max.z * 0.35 + laid.min.z * 0.05);
-  return { muzzle, grip, sight };
-}
-
-function barrelTip(model: THREE.Object3D, space: THREE.Object3D): THREE.Vector3 {
-  model.updateMatrixWorld(true);
-  const inv = new THREE.Matrix4().copy(space.matrixWorld).invert();
-  const pts: THREE.Vector3[] = [];
-  model.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    const pos = mesh.isMesh ? mesh.geometry?.getAttribute("position") : null;
-    if (!mesh.isMesh || !pos) return;
-    mesh.updateWorldMatrix(true, false);
-    for (let i = 0; i < pos.count; i++) {
-      pts.push(_tip.fromBufferAttribute(pos as THREE.BufferAttribute, i).applyMatrix4(mesh.matrixWorld).applyMatrix4(inv).clone());
+  const muzzle = at(tip);
+  const grip = at(gripLocal);
+  let sight = muzzle.clone();
+  let sightY = -Infinity;
+  const rearZ = (muzzle.z + grip.z) * 0.5;
+  for (const row of pts) {
+    const at = model.localToWorld(row.p.clone());
+    if (at.z < rearZ) continue;
+    if (at.y > sightY) {
+      sightY = at.y;
+      sight = at;
     }
-  });
-  if (!pts.length) return new THREE.Vector3(0, 0.04, -0.2);
-  let minZ = Infinity;
-  let maxZ = -Infinity;
-  for (const p of pts) {
-    if (p.z < minZ) minZ = p.z;
-    if (p.z > maxZ) maxZ = p.z;
   }
-  const span = Math.max(0.001, maxZ - minZ);
-  const cluster = (end: "min" | "max", frac: number) => {
-    const sel = pts.filter((p) => (end === "min" ? p.z < minZ + span * frac : p.z > maxZ - span * frac));
-    const c = new THREE.Vector3();
-    let minY = Infinity;
-    for (const p of sel) {
-      c.add(p);
-      if (p.y < minY) minY = p.y;
-    }
-    c.multiplyScalar(1 / Math.max(1, sel.length));
-    return { c, minY };
-  };
-  const front = cluster("min", 0.16);
-  const back = cluster("max", 0.16);
-  const barrelAtMin = front.minY >= back.minY;
-  const bore = cluster(barrelAtMin ? "min" : "max", 0.05).c;
-  bore.z += barrelAtMin ? -0.012 : 0.012;
-  return bore;
+  return { muzzle, grip, sight };
 }
 
 function woodMaterial(): THREE.MeshStandardMaterial {
@@ -339,7 +305,13 @@ export function buildGun(id: WeaponId, colors?: HandOptions): Viewmodel {
   const muzzleEmpty = new THREE.Object3D();
   muzzleEmpty.name = "muzzle";
   muzzleEmpty.position.copy(muzzle);
-  pivot.add(muzzleEmpty);
+  const gripEmpty = new THREE.Object3D();
+  gripEmpty.name = "grip";
+  gripEmpty.position.copy(gripAt);
+  const sightEmpty = new THREE.Object3D();
+  sightEmpty.name = "sight";
+  sightEmpty.position.copy(sightAt);
+  pivot.add(muzzleEmpty, gripEmpty, sightEmpty);
   const flash = flashAt(muzzleEmpty, owned, new THREE.Vector3());
   const sleeve = new THREE.Color(0x241812).getHex();
   const fur = new THREE.Color(0x2a211c).getHex();
