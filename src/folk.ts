@@ -228,14 +228,14 @@ function twist(bone: THREE.Object3D | undefined, x: number, y: number, z: number
 
 function holdPreview(bob: THREE.Object3D, model: THREE.Object3D, id: FolkId): void {
   const two = id === "rusty" || id === "boone" || id === "wyatt";
-  twist(model.getObjectByName("UpperArmR"), -1.05, 0, 1.55);
-  twist(model.getObjectByName("LowerArmR"), 0.15, 0, -1.45);
+  twist(model.getObjectByName("UpperArmR"), -1.35, 0.05, 0.55);
+  twist(model.getObjectByName("LowerArmR"), 0.1, 0, -0.55);
   if (two) {
-    twist(model.getObjectByName("UpperArmL"), -0.7, 0, -1.35);
-    twist(model.getObjectByName("LowerArmL"), 0.1, 0, 1.15);
+    twist(model.getObjectByName("UpperArmL"), -1.1, -0.05, -0.4);
+    twist(model.getObjectByName("LowerArmL"), 0, 0, 0.45);
   } else {
-    twist(model.getObjectByName("UpperArmL"), 1.2, 0, 0.2);
-    twist(model.getObjectByName("LowerArmL"), 0, 0, 0.35);
+    twist(model.getObjectByName("UpperArmL"), 0.4, 0, 0.12);
+    twist(model.getObjectByName("LowerArmL"), 0.1, 0, 0.15);
   }
   model.updateMatrixWorld(true);
   const hand = model.getObjectByName("HandR");
@@ -250,10 +250,10 @@ function holdPreview(bob: THREE.Object3D, model: THREE.Object3D, id: FolkId): vo
   hand.getWorldScale(scale);
   const unit = 1 / (Math.abs(scale.y) || 1);
   prop.scale.setScalar(unit);
-  prop.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0));
-  prop.position.set(0, 0.1 * unit, 0.02 * unit);
-  if (id === "juniper") prop.rotateX(0.8);
-  if (id === "cinder") prop.rotateX(-0.4);
+  const handQ = hand.getWorldQuaternion(new THREE.Quaternion());
+  const aim = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0.12, -0.42, 1).normalize());
+  prop.quaternion.copy(handQ).invert().multiply(aim);
+  prop.position.set(0.02 * unit, 0.05 * unit, 0.04 * unit);
   hand.add(prop);
 }
 

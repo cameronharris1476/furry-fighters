@@ -27,6 +27,7 @@ export class Input {
   fireLookY = 0;
   fireHeld = false;
   repairHeld = false;
+  interactHeld = false;
   locked = false;
   edges: InputEdges = {
     jump: false,
@@ -53,18 +54,29 @@ export class Input {
       if (e.code === "Space") this.edges.jump = true;
       if (e.code === "KeyR") this.edges.reload = true;
       if (e.code === "KeyB" || e.code === "Tab") this.edges.shop = true;
-      if (e.code === "KeyE" || e.code === "Enter") this.edges.next = true;
+      if (e.code === "Enter") this.edges.next = true;
+      if ((e.code === "KeyE" || e.code === "KeyF") && !document.body.classList.contains("touch-ui")) this.interactHeld = true;
       if (e.code === "ShiftLeft" || e.code === "ShiftRight") this.edges.dash = true;
       if (e.code === "KeyG") this.edges.ability = "grenade";
       if (e.code === "KeyQ") this.edges.ability = "slow";
-      if (e.code === "KeyF") this.edges.ability = "shock";
+      if (e.code === "KeyV") this.edges.ability = "shock";
+      if (e.code === "KeyF" && document.body.classList.contains("touch-ui")) this.edges.ability = "shock";
       if (e.code === "Escape") this.edges.close = true;
       if (e.code === "Digit1") this.edges.slot = 1;
       if (e.code === "Digit2") this.edges.slot = 2;
       if (e.code === "Digit3") this.edges.slot = 3;
       if (e.code === "Digit4") this.edges.slot = 4;
     });
-    window.addEventListener("keyup", (e) => this.keys.delete(e.code));
+    window.addEventListener("keyup", (e) => {
+      this.keys.delete(e.code);
+      this.interactHeld = this.keys.has("KeyE") || this.keys.has("KeyF");
+    });
+    window.addEventListener("wheel", (e) => {
+      if (document.body.classList.contains("touch-ui")) return;
+      const typing = (e.target as HTMLElement | null)?.closest?.("input, textarea, #shop, #settings, #menu, #case-modal");
+      if (typing) return;
+      this.edges.slot = e.deltaY > 0 ? -1 : -2;
+    }, { passive: true });
     window.addEventListener("blur", () => {
       this.keys.clear();
       this.fireHeld = false;
@@ -73,6 +85,7 @@ export class Input {
       this.fireLookY = 0;
       this.hideStick();
       this.repairHeld = false;
+      this.interactHeld = false;
       this.moveX = 0;
       this.moveY = 0;
     });

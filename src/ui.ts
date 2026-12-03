@@ -331,7 +331,11 @@ export class Hud {
     const cont = document.getElementById("btn-continue");
     if (cont) {
       cont.hidden = !continueLabel;
-      if (continueLabel) cont.textContent = continueLabel;
+      if (continueLabel) {
+        const parts = continueLabel.split(" · ");
+        const rest = parts.slice(1).join(" · ");
+        cont.innerHTML = rest ? `<b>${esc(parts[0] || "Continue")}</b><small>${esc(rest)}</small>` : esc(continueLabel);
+      }
     }
   }
 

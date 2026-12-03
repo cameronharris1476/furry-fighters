@@ -176,6 +176,10 @@ const _muzzleForward = new THREE.Vector3();
 const _impact = new THREE.Vector3();
 const _decalN = new THREE.Vector3();
 const _decalZ = new THREE.Vector3(0, 0, 1);
+const _poolRay = new THREE.Raycaster();
+const _poolDown = new THREE.Vector3(0, -1, 0);
+const _poolN = new THREE.Vector3(0, 1, 0);
+const _poolO = new THREE.Vector3();
 const _tan = new THREE.Vector3();
 const _bit = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
@@ -328,6 +332,8 @@ export class Game {
   private hostDown = false;
   private currentThreat = { id: "host", x: 0, y: 0, z: 0 };
   private reviveHeld = false;
+  private keyRevive = false;
+  private keyRepair = false;
   private localRevive = 0;
   private bleeds = new Map<string, number>();
   private revPct = new Map<string, number>();
@@ -496,6 +502,12 @@ export class Game {
     this.retryMap = id;
     this.mapId = id;
     this.map = buildMap(id, this.reduced);
+    if (!wantsTouchUi()) {
+      this.map.group.traverse((obj) => {
+        const light = obj as THREE.DirectionalLight;
+        if (light.isDirectionalLight && light.castShadow) light.shadow.mapSize.set(512, 512);
+      });
+    }
     dressMap(id, this.map.group);
     this.scene.add(this.map.group);
     this.scene.background = new THREE.Color(this.map.background);
@@ -587,6 +599,7 @@ export class Game {
   private simulate(dt: number, edges: { jump: boolean; reload: boolean; dash: boolean; next: boolean; ability: AbilityId | null; slot: number | null }): void {
     this.time += dt;
     if (this.map) this.map.update(this.time);
+    this.applyInteract();
     const look = this.input.consumeLook();
     const fireLook = this.input.consumeFireLook();
     this.applyLook(look.x, look.y, look.touch ? 0.0046 * this.lookSensitivity : 0.00215 * this.lookSensitivity);
@@ -617,7 +630,8 @@ export class Game {
     }
     if (edges.dash) this.useAbility("dash");
     if (edges.ability) this.useAbility(edges.ability);
-    if (edges.slot === -1) this.cycleWeapon();
+    if (edges.slot === -1) this.cycleWeapon(1);
+    else if (edges.slot === -2) this.cycleWeapon(-1);
     else if (edges.slot) this.selectSlot(edges.slot);
     if (edges.reload) {
       const gun = computeGun(this.build, this.player.weapon);
@@ -1478,11 +1492,11 @@ export class Game {
   }
 
   private placePool(pool: THREE.Mesh, x: number, z: number): void {
-    const raycaster = new THREE.Raycaster(new THREE.Vector3(x, 12, z), new THREE.Vector3(0, -1, 0));
+    _poolRay.set(_poolO.set(x, 12, z), _poolDown);
     const root = this.map?.group ?? this.scene;
-    const hits = raycaster.intersectObject(root, true);
+    const hits = _poolRay.intersectObject(root, true);
     let y = 0.04;
-    const normal = new THREE.Vector3(0, 1, 0);
+    const normal = _poolN.set(0, 1, 0);
     for (const hit of hits) {
       const mesh = hit.object as THREE.Mesh;
       if (!mesh.isMesh) continue;
@@ -1883,7 +1897,7 @@ export class Game {
         level: this.build.abilities[id],
         pct: this.build.abilities[id] > 0 ? this.player.cd[id] / abilityCooldown(this.build, id) : 0,
       })),
-      prompt: "",
+      prompt: this.desktopHint(),
       breakLeft: this.between ? Math.max(0, this.breakLeft) : 0,
       autofire: this.autofire,
       repairLabel: this.repairLabel(),
@@ -1927,10 +1941,11 @@ export class Game {
     this.equip(id, false);
   }
 
-  private cycleWeapon(): void {
+  private cycleWeapon(dir = 1): void {
     const owned = WEAPON_ORDER.filter((id) => this.build.guns[id].owned);
-    const i = owned.indexOf(this.player.weapon);
-    this.equip(owned[(i + 1) % owned.length], false);
+    if (!owned.length) return;
+    const i = Math.max(0, owned.indexOf(this.player.weapon));
+    this.equip(owned[(i + dir + owned.length) % owned.length], false);
   }
 
   private equip(id: WeaponId, silent: boolean): void {
@@ -2408,7 +2423,8 @@ export class Game {
   private applyQuality(): void {
     const touch = wantsTouchUi();
     const q = resolveQuality("high", false);
-    this.dprCap = touch ? 1.3 : q.dpr;
+    this.dprCap = touch ? 1.3 : Math.min(q.dpr, 1.25);
+    if (!touch) this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = q.exposure;
     if (!q.bloom && !q.vignette) {
@@ -2465,6 +2481,35 @@ export class Game {
       this.refreshBoards(gate);
       this.rebuildNav();
       for (const e of this.enemies) e.pathCd = 0;
+    }
+  }
+
+  private desktopHint(): string {
+    if (document.body.classList.contains("touch-ui")) return "";
+    if (this.revivePrompt().label) return "Hold E to revive";
+    if (this.repairLabel()) return "Hold E to rebuild";
+    return "";
+  }
+
+  private applyInteract(): void {
+    if (document.body.classList.contains("touch-ui")) return;
+    const key = this.input.interactHeld;
+    if (key && this.revivePrompt().label) {
+      if (!this.keyRevive) this.localRevive = 0;
+      this.keyRevive = true;
+      this.reviveHeld = true;
+      return;
+    }
+    if (this.keyRevive) {
+      this.keyRevive = false;
+      this.reviveHeld = false;
+    }
+    if (key && this.nearestRepairable()) {
+      this.keyRepair = true;
+      this.repairArmed = true;
+    } else if (this.keyRepair) {
+      this.keyRepair = false;
+      if (!this.input.repairHeld) this.repairArmed = false;
     }
   }
 
@@ -3435,12 +3480,16 @@ export class Game {
     this.camera.aspect = w / Math.max(1, h);
     this.camera.updateProjectionMatrix();
     const touch = document.body.classList.contains("touch-ui") || Math.min(w, h) <= 520;
-    const dpr = Math.min(window.devicePixelRatio || 1, this.dprCap);
+    let dpr = Math.min(window.devicePixelRatio || 1, this.dprCap);
+    if (!touch && Math.max(w, h) * dpr > 1920) dpr = 1920 / Math.max(w, h);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     if (this.composer) {
       this.composer.setPixelRatio(dpr);
       this.composer.setSize(w, h);
+      if (!touch && this.bloom) {
+        this.bloom.setSize(Math.max(320, Math.floor(w * dpr * 0.4)), Math.max(180, Math.floor(h * dpr * 0.4)));
+      }
     }
     this.hud.layout();
   }

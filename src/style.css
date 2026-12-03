@@ -155,29 +155,26 @@ button { touch-action: manipulation; }
 .sens input { flex: 1; touch-action: pan-x; }
 .menu-actions { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
 #btn-continue {
-  display: inline-block;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
   width: auto;
-  max-width: 260px;
+  max-width: 220px;
   margin: 8px 0 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: 16px;
   background: var(--hot);
   color: white;
   font-weight: 800;
-  font-size: 18px;
-  padding: 12px 22px;
+  font-size: 16px;
+  line-height: 1.05;
+  padding: 8px 14px;
   box-shadow: 0 3px #8a1240;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  vertical-align: middle;
+  white-space: normal;
 }
+#btn-continue small { display: block; font-size: 11px; font-weight: 700; opacity: 0.92; }
 #btn-continue[hidden] { display: none; }
 .gear {
-  position: absolute;
-  top: var(--pad-top);
-  right: var(--pad-right);
-  z-index: 4;
   width: 54px;
   height: 54px;
   border: 0;
@@ -187,6 +184,19 @@ button { touch-action: manipulation; }
   font-size: 28px;
   line-height: 1;
   box-shadow: 0 3px #8a6230;
+}
+#menu > #btn-settings {
+  position: absolute;
+  top: var(--pad-top);
+  right: var(--pad-right);
+  z-index: 4;
+}
+body:has(#shop.on) #btn-settings-hud,
+body:has(#case-modal.on) #btn-settings-hud,
+body:has(#settings.on) #btn-settings-hud,
+body:has(#over.on) #btn-settings-hud {
+  visibility: hidden;
+  pointer-events: none;
 }
 #btn-host {
   background: var(--cream);
@@ -962,8 +972,10 @@ body.touch-ui #kb-hint { display: none; }
 .settings-card .sens { margin: 0 0 6px; }
 #look-sens, #fire-sens, #music-vol, #sfx-vol { width: 100%; margin: 4px 0 8px; touch-action: pan-x; }
 #btn-settings-shop {
-  width: 38px;
-  height: 38px;
+  position: static;
+  width: 44px;
+  height: 44px;
+  flex: none;
   padding: 0;
   border-radius: 50%;
   background: #2a2033;
