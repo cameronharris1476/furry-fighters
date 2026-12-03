@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { ENEMY_NAMES, scaleEnemy, type EnemyKind, type Tune } from "./balance";
-import { forActors, moveCircle, type Collider } from "./physics";
+import { forActors, moveCircle, VAULT_FEET, type Collider } from "./physics";
 import { playClip, takeEnemyModel, type SkinnedEnemy } from "./models";
 
 const geo = {
@@ -375,6 +375,19 @@ export function createEnemy(kind: EnemyKind, wave: number, x: number, z: number,
   };
 }
 
+/** World position of the enemy's head bone, or the gameplay head when the rig has none. */
+export function enemyHeadWorld(e: Enemy, out = new THREE.Vector3()): THREE.Vector3 {
+  const bone = e.skinned?.object.getObjectByName("mixamorigHead") ?? e.parts.head ?? null;
+  if (bone) {
+    bone.updateWorldMatrix(true, false);
+    bone.getWorldPosition(out);
+    if (out.y > 0.2) return out;
+  }
+  const yaw = e.yaw;
+  out.set(e.x + Math.sin(yaw) * 0.1, e.y + e.height * (e.headFrac ?? 0.86), e.z + Math.cos(yaw) * 0.1);
+  return out;
+}
+
 export function hurtboxes(e: Enemy): Hurtbox[] {
   const yaw = e.yaw;
   const fx = Math.sin(yaw);
@@ -463,7 +476,7 @@ function steer(e: Enemy, dirx: number, dirz: number, speed: number, dt: number, 
     dirz = dirz * 0.2 + sz;
   }
   const step = speed * dt;
-  const next = moveCircle(e.x, e.z, e.radius * 0.92, dirx * step, dirz * step, forActors(colliders));
+  const next = moveCircle(e.x, e.z, e.radius * 0.92, dirx * step, dirz * step, forActors(colliders), VAULT_FEET);
   const moved = Math.hypot(next.x - e.x, next.z - e.z);
   if (moved < step * 0.2) {
     e.stuckT += dt;

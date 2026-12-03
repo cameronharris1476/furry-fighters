@@ -39,7 +39,7 @@ import {
   type Tune,
   type WeaponId,
 } from "./balance";
-import { createEnemy, disposeEnemy, hurtboxes, syncEnemy, updateEnemy, type Enemy } from "./actors";
+import { createEnemy, disposeEnemy, enemyHeadWorld, hurtboxes, syncEnemy, updateEnemy, type Enemy } from "./actors";
 import { AudioBus } from "./audio";
 import { Input, wantsTouchUi } from "./input";
 import { nextGateIndex } from "./gates";
@@ -47,7 +47,7 @@ import { buildMap, disposeMap, pushFromSeals, playerSeals, type MapRuntime, type
 import { buildNav, findPath, type NavGrid } from "./nav";
 import { resolveQuality } from "./quality";
 import { Session, inviteBody, smsInvite, type AbilityPacket, type EnemySnap, type ShotPacket, type WorldSnap } from "./net";
-import { firstWall, forActors, moveCircle, overlaps, raySphere, standHeight, type Collider } from "./physics";
+import { firstWall, forActors, moveCircle, overlaps, raySphere, standHeight, VAULT_FEET, type Collider } from "./physics";
 import { assistEnabled, loadAim, saveAim, type AimSettings } from "./aim";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
@@ -170,6 +170,7 @@ const PLAYER_R = 0.4;
 const WIN_INDEX = 36;
 
 const _aim = new THREE.Vector3();
+const _head = new THREE.Vector3();
 const _shot = new THREE.Vector3();
 const _origin = new THREE.Vector3();
 const _muzzle = new THREE.Vector3();
@@ -398,6 +399,13 @@ export class Game {
   private assistSlow = 1;
   private assistYaw = 0;
   private assistPitch = 0;
+  private aimHeld = false;
+  private snapActive = false;
+  private snapT = 0;
+  private snapFromYaw = 0;
+  private snapFromPitch = 0;
+  private snapYaw = 0;
+  private snapPitch = 0;
   private chatOpen = false;
   private saveAt = 0;
   private creditId: string | null = null;
@@ -625,7 +633,7 @@ export class Game {
     const fireLook = this.input.consumeFireLook();
     this.applyLook(look.x, look.y, look.touch ? 0.0046 : 0.00215, look.touch ? "touch" : "mouse");
     this.applyLook(fireLook.x, fireLook.y, 0.0042, "fire");
-    this.pullAssist(dt);
+    this.easeAim(dt);
     if (this.session.role === "client") {
       this.clientSim(dt, edges);
       return;
@@ -644,24 +652,16 @@ export class Game {
       this.updatePlayer(dt, edges);
       this.updateWorld(dt);
       this.updateRepair(dt);
+      if (this.overlay !== "shop") this.combatEdges(dt, edges);
       if (this.breakLeft <= 0) {
         this.between = false;
         this.beginWave();
       }
       return;
     }
-    if (edges.dash) this.useAbility("dash");
-    if (edges.ability) this.useAbility(edges.ability);
-    if (edges.slot === -1) this.cycleWeapon(1);
-    else if (edges.slot === -2) this.cycleWeapon(-1);
-    else if (edges.slot) this.selectSlot(edges.slot);
-    if (edges.reload) {
-      const gun = computeGun(this.build, this.player.weapon);
-      if (this.player.mags[gun.id] < gun.mag) this.startReload(gun);
-    }
+    this.combatEdges(dt, edges);
     this.updatePlayer(dt, edges);
     this.updateRepair(dt);
-    this.tryFire(dt);
     const slow = this.player.slowT > 0 || this.guestSlow > 0 ? 0.38 : 1;
     this.guestSlow = Math.max(0, this.guestSlow - dt);
     for (const e of this.enemies) updateEnemy(e, dt * slow, this.worldApi(this.nearestLiving(e.x, e.z)));
@@ -978,6 +978,19 @@ export class Game {
     stim.visible = false;
     this.camera.add(stim);
     this.reviveHand = stim;
+  }
+
+  private combatEdges(dt: number, edges: { reload: boolean; dash: boolean; ability: AbilityId | null; slot: number | null }): void {
+    if (edges.dash) this.useAbility("dash");
+    if (edges.ability) this.useAbility(edges.ability);
+    if (edges.slot === -1) this.cycleWeapon(1);
+    else if (edges.slot === -2) this.cycleWeapon(-1);
+    else if (edges.slot) this.selectSlot(edges.slot);
+    if (edges.reload) {
+      const gun = computeGun(this.build, this.player.weapon);
+      if ((this.player.mags[gun.id] ?? 0) < gun.mag) this.startReload(gun);
+    }
+    this.tryFire(dt);
   }
 
   private tryFire(dt: number): void {
@@ -1303,11 +1316,11 @@ export class Game {
           const az = a.z - dz * push;
           const bx = b.x + dx * push;
           const bz = b.z + dz * push;
-          if (!overlaps(ax, az, a.radius * 0.7, cols)) {
+          if (!overlaps(ax, az, a.radius * 0.7, cols, VAULT_FEET)) {
             a.x = ax;
             a.z = az;
           }
-          if (!overlaps(bx, bz, b.radius * 0.7, cols)) {
+          if (!overlaps(bx, bz, b.radius * 0.7, cols, VAULT_FEET)) {
             b.x = bx;
             b.z = bz;
           }
@@ -1319,13 +1332,13 @@ export class Game {
   }
 
   private shove(e: Enemy): void {
-    if (!this.map || !overlaps(e.x, e.z, e.radius * 0.75, this.map.colliders)) return;
+    if (!this.map || !overlaps(e.x, e.z, e.radius * 0.75, this.map.colliders, VAULT_FEET)) return;
     for (let ring = 0.25; ring <= 2.2; ring += 0.25) {
       for (let a = 0; a < 8; a++) {
         const ang = (a / 8) * Math.PI * 2;
         const nx = e.x + Math.cos(ang) * ring;
         const nz = e.z + Math.sin(ang) * ring;
-        if (!overlaps(nx, nz, e.radius * 0.75, this.map.colliders)) {
+        if (!overlaps(nx, nz, e.radius * 0.75, this.map.colliders, VAULT_FEET)) {
           e.x = nx;
           e.z = nz;
           return;
@@ -2422,41 +2435,71 @@ export class Game {
     this.assistSlow = 1;
     this.assistYaw = 0;
     this.assistPitch = 0;
-    const power = (this.aim.strength / 100) * (this.adsBlend > 0.55 ? 1 : this.aim.hip / 100);
-    if (!assistEnabled(this.aim.assistMode) || power <= 0 || this.phase === "menu" || this.phase === "gameover") return;
-    this.camera.getWorldDirection(_aim);
-    const origin = this.camera.position;
-    let bestDot = 0.975;
-    let yaw = 0;
-    let pitch = 0;
-    for (const e of this.enemies) {
-      if (!e.alive) continue;
-      const dx = e.x - origin.x;
-      const dy = e.y + e.height * 0.62 - origin.y;
-      const dz = e.z - origin.z;
-      const dist = Math.hypot(dx, dy, dz);
-      if (dist < 1.5 || dist > 28) continue;
-      const dot = (dx * _aim.x + dy * _aim.y + dz * _aim.z) / dist;
-      if (dot <= bestDot) continue;
-      bestDot = dot;
-      yaw = Math.atan2(-dx, -dz) - this.player.yaw;
-      while (yaw > Math.PI) yaw -= Math.PI * 2;
-      while (yaw < -Math.PI) yaw += Math.PI * 2;
-      const flat = Math.hypot(dx, dz) || 0.001;
-      pitch = Math.atan2(dy, flat) - this.player.pitch;
+    const ads = this.input.aiming();
+    const pressed = ads && !this.aimHeld;
+    this.aimHeld = ads;
+    if (!assistEnabled(this.aim.assistMode) || this.aim.strength <= 0 || this.phase === "menu" || this.phase === "gameover") {
+      this.snapActive = false;
+      return;
     }
-    if (bestDot <= 0.975) return;
-    const close = bestDot > 0.993;
-    this.assistSlow = 1 - power * (close ? 0.62 : 0.28);
-    this.assistYaw = THREE.MathUtils.clamp(yaw, -0.45, 0.45) * power;
-    this.assistPitch = THREE.MathUtils.clamp(pitch, -0.35, 0.35) * power * (close ? 0.45 : 1);
+    const picked = this.nearestHead();
+    if (pressed && picked) {
+      this.snapActive = true;
+      this.snapT = 0;
+      this.snapFromYaw = this.player.yaw;
+      this.snapFromPitch = this.player.pitch;
+      this.snapYaw = picked.yaw;
+      this.snapPitch = picked.pitch;
+    }
+    if (!ads) this.snapActive = false;
+    if (!picked?.onTarget) return;
+    if (ads) this.assistSlow = 1 - 0.42 * (this.aim.strength / 100);
+    else this.assistSlow = 1 - 0.22 * (this.aim.strength / 100) * (this.aim.hip / 100);
   }
 
-  private pullAssist(dt: number): void {
-    if (this.assistYaw === 0 && this.assistPitch === 0) return;
-    const pull = 2.4 * dt;
-    this.player.yaw += this.assistYaw * pull;
-    this.player.pitch = THREE.MathUtils.clamp(this.player.pitch + this.assistPitch * pull, -1.15, 1.15);
+  /** Nearest living head inside the strength cone that is not behind a wall. */
+  private nearestHead(): { yaw: number; pitch: number; onTarget: boolean } | null {
+    const strength = this.aim.strength / 100;
+    const cone = Math.cos(THREE.MathUtils.degToRad(6 + strength * 24));
+    this.camera.getWorldDirection(_aim);
+    const origin = this.camera.position;
+    const cols = forActors(this.worldColliders());
+    let bestDist = Infinity;
+    let yaw = 0;
+    let pitch = 0;
+    let dot = 0;
+    for (const e of this.enemies) {
+      if (!e.alive) continue;
+      enemyHeadWorld(e, _head);
+      const dx = _head.x - origin.x;
+      const dy = _head.y - origin.y;
+      const dz = _head.z - origin.z;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist < 1.2 || dist > 32 || dist >= bestDist) continue;
+      const nd = (dx * _aim.x + dy * _aim.y + dz * _aim.z) / dist;
+      if (nd < cone) continue;
+      const wall = firstWall(origin.x, origin.y, origin.z, dx / dist, dy / dist, dz / dist, cols, dist);
+      if (wall < dist - 0.45) continue;
+      bestDist = dist;
+      dot = nd;
+      yaw = Math.atan2(-dx, -dz);
+      pitch = Math.atan2(dy, Math.hypot(dx, dz) || 0.001);
+    }
+    if (bestDist === Infinity) return null;
+    return { yaw, pitch, onTarget: dot > 0.992 };
+  }
+
+  private easeAim(dt: number): void {
+    if (!this.snapActive) return;
+    this.snapT += dt;
+    const u = Math.min(1, this.snapT / 0.15);
+    const ease = u * u * (3 - 2 * u);
+    let dyaw = this.snapYaw - this.snapFromYaw;
+    while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+    while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    this.player.yaw = this.snapFromYaw + dyaw * ease;
+    this.player.pitch = THREE.MathUtils.clamp(this.snapFromPitch + (this.snapPitch - this.snapFromPitch) * ease, -1.15, 1.15);
+    if (u >= 1) this.snapActive = false;
   }
 
   private shapeTouch(dx: number, dy: number): { x: number; y: number } | null {
@@ -3932,6 +3975,7 @@ export class Game {
         };
       },
       ads: (on: boolean) => game.input.forceAim(on),
+      setAim: (patch: Partial<AimSettings>) => game.setAim(patch),
       showHammer: (on: boolean) => {
         game.toolPreview = on;
       },

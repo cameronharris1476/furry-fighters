@@ -95,7 +95,7 @@ function meanPoint(rows: GunSample[]): THREE.Vector3 {
  * Barrel along parent -Z, grip hanging in -Y.
  * Muzzle and grip are the real authored points, not whichever end of the bounding box is farther.
  */
-function mountGlb(root: THREE.Object3D, model: THREE.Object3D, length: number): { muzzle: THREE.Vector3; grip: THREE.Vector3; sight: THREE.Vector3 } {
+function mountGlb(root: THREE.Object3D, model: THREE.Object3D, length: number, girth = 1): { muzzle: THREE.Vector3; grip: THREE.Vector3; sight: THREE.Vector3 } {
   model.position.set(0, 0, 0);
   model.rotation.set(0, 0, 0);
   model.scale.set(1, 1, 1);
@@ -138,6 +138,8 @@ function mountGlb(root: THREE.Object3D, model: THREE.Object3D, length: number): 
   model.updateMatrixWorld(true);
   const laid = new THREE.Box3().setFromObject(model);
   model.scale.multiplyScalar(length / Math.max(0.001, laid.max.z - laid.min.z));
+  model.scale.y *= girth;
+  model.scale.z *= girth;
   model.updateMatrixWorld(true);
   const fitted = new THREE.Box3().setFromObject(model);
   const boreNow = at(bore);
@@ -267,12 +269,13 @@ export function buildGun(id: WeaponId | "revolver", colors?: HandOptions): Viewm
   const owned = bag();
   let muzzle = new THREE.Vector3(0, 0.04, -0.24);
   let hold = new THREE.Vector3(0.28, -0.24, -0.48);
-  const length = id === "rifle" ? 0.62 : id === "shotgun" ? 0.56 : id === "smg" ? 0.48 : id === "revolver" ? 0.4 : 0.34;
+  const length = id === "rifle" ? 0.62 : id === "shotgun" ? 0.4 : id === "smg" ? 0.48 : id === "revolver" ? 0.4 : 0.34;
+  const girth = id === "shotgun" ? 1.8 : 1;
   const glb = takeGunModel(id);
   let gripAt = new THREE.Vector3(0.01, -0.04, 0.02);
   let sightAt = new THREE.Vector3(0, 0.04, -0.08);
   if (glb) {
-    const laid = mountGlb(root, glb, length);
+    const laid = mountGlb(root, glb, length, girth);
     muzzle = laid.muzzle;
     gripAt = laid.grip;
     sightAt = laid.sight;

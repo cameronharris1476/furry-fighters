@@ -20,6 +20,9 @@ function hitsXZ(c: Collider, x: number, z: number, rad: number): boolean {
   return dx * dx + dz * dz < rad * rad;
 }
 
+/** Enemies step over rails and fence lines at or below this. Taller walls still block them. */
+export const VAULT_FEET = 0.95;
+
 /** Feet above a collider's top clear it, so a jump can pass a low crate. Omit feet to block every column. */
 export function overlaps(x: number, z: number, rad: number, colliders: Collider[], feet?: number): boolean {
   for (const c of colliders) {

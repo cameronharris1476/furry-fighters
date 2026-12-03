@@ -1,4 +1,4 @@
-import { overlaps, type Collider } from "./physics";
+import { overlaps, VAULT_FEET, type Collider } from "./physics";
 
 export interface NavGrid {
   originX: number;
@@ -30,7 +30,7 @@ export function buildNav(
     for (let c = 0; c < cols; c++) {
       const x = minX + (c + 0.5) * cell;
       const z = minZ + (r + 0.5) * cell;
-      if (overlaps(x, z, radius, colliders)) blocked[r * cols + c] = 1;
+      if (overlaps(x, z, radius, colliders, VAULT_FEET)) blocked[r * cols + c] = 1;
     }
   }
   return { originX: minX, originZ: minZ, cell, cols, rows, blocked };
@@ -134,7 +134,29 @@ export function findPath(grid: NavGrid, sx: number, sz: number, tx: number, tz: 
   }
 
   if (came[gk] < 0 && sk !== gk) {
-    return [{ x: tx, z: tz }];
+    let best = sk;
+    let bestH = Infinity;
+    for (let i = 0; i < gScore.length; i++) {
+      if (!Number.isFinite(gScore[i])) continue;
+      const r = Math.floor(i / cols);
+      const c = i - r * cols;
+      const h = heuristic(c, r);
+      if (h < bestH) {
+        bestH = h;
+        best = i;
+      }
+    }
+    const cells: { c: number; r: number }[] = [];
+    let cur = best;
+    cells.push({ c: cur - Math.floor(cur / cols) * cols, r: Math.floor(cur / cols) });
+    let guard = 0;
+    while (cur !== sk && came[cur] >= 0 && guard++ < 4000) {
+      cur = came[cur];
+      cells.push({ c: cur - Math.floor(cur / cols) * cols, r: Math.floor(cur / cols) });
+    }
+    cells.reverse();
+    const end = cells[cells.length - 1];
+    return end ? [center(grid, end.c, end.r)] : [{ x: tx, z: tz }];
   }
   const cells: { c: number; r: number }[] = [];
   let cur = gk;
