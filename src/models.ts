@@ -28,15 +28,21 @@ export const MODEL = {
   nyx: TRIPO.nyx,
   folk: "./assets/people/farmer.glb",
   sidearm: "./assets/guns/pistol.glb",
-  smg: "./assets/guns/revolver.glb",
+  smg: "./assets/guns/smg.glb",
   shotgun: "./assets/guns/shotgun.glb",
-  rifle: "./assets/guns/shotgun.glb",
+  rifle: "./assets/guns/rifle.glb",
   palm: "./assets/props/palm.glb",
   rock: "./assets/props/rock.glb",
   crate: "./assets/props/crate.glb",
+  log: "./assets/props/log.glb",
+  bags: "./assets/props/bags.glb",
+  barrel: "./assets/props/barrel.glb",
+  fence: "./assets/props/fence.glb",
   dead: "./assets/props/deadtree.glb",
   bush: "./assets/props/bush.glb",
 } as const;
+
+export type CoverId = "crate" | "rock" | "log" | "bags" | "barrel" | "fence";
 
 const ALL = [...new Set(Object.values(MODEL))];
 
@@ -441,6 +447,234 @@ export function takeFolkModel(_id: FolkId, colors: { shirt: number; pants: numbe
     object.userData.actions = actions;
   }
   object.userData.folk = _id;
+  return object;
+}
+
+function armBone(name: string, side: "R" | "L"): boolean {
+  return (name.endsWith(`.${side}`) || name.endsWith(side)) && /Arm|Hand/.test(name);
+}
+
+function clipArmGeometry(mesh: THREE.SkinnedMesh, side: "R" | "L"): THREE.BufferGeometry | null {
+  const geo = mesh.geometry;
+  const index = geo.getIndex();
+  const skinIndex = geo.getAttribute("skinIndex");
+  const skinWeight = geo.getAttribute("skinWeight");
+  if (!index || !skinIndex || !skinWeight) return null;
+  const bones = mesh.skeleton.bones;
+  const weightOnArm = (vertex: number) => {
+    let sum = 0;
+    for (let k = 0; k < skinIndex.itemSize; k++) {
+      const bone = skinIndex.getComponent(vertex, k);
+      if (armBone(bones[bone]?.name ?? "", side)) sum += skinWeight.getComponent(vertex, k);
+    }
+    return sum;
+  };
+  const groups = geo.groups.length ? geo.groups : [{ start: 0, count: index.count, materialIndex: 0 }];
+  const kept: { a: number; b: number; c: number; mat: number }[] = [];
+  for (const group of groups) {
+    for (let i = group.start; i < group.start + group.count; i += 3) {
+      const a = index.getX(i);
+      const b = index.getX(i + 1);
+      const c = index.getX(i + 2);
+      const onArm = [weightOnArm(a), weightOnArm(b), weightOnArm(c)].filter((w) => w > 0.55).length;
+      if (onArm >= 2) {
+        kept.push({ a, b, c, mat: group.materialIndex ?? 0 });
+      }
+    }
+  }
+  if (!kept.length) return null;
+  const remap = new Map<number, number>();
+  const order: number[] = [];
+  const indices: number[] = [];
+  const mats: number[] = [];
+  for (const tri of kept) {
+    for (const vertex of [tri.a, tri.b, tri.c]) {
+      let next = remap.get(vertex);
+      if (next == null) {
+        next = order.length;
+        remap.set(vertex, next);
+        order.push(vertex);
+      }
+      indices.push(next);
+    }
+    mats.push(tri.mat);
+  }
+  const out = new THREE.BufferGeometry();
+  for (const name of ["position", "normal", "uv", "skinIndex", "skinWeight"]) {
+    const attr = geo.getAttribute(name);
+    if (!attr) continue;
+    const Ctor = attr.array.constructor as new (length: number) => typeof attr.array;
+    const arr = new Ctor(order.length * attr.itemSize);
+    for (let i = 0; i < order.length; i++) {
+      for (let k = 0; k < attr.itemSize; k++) arr[i * attr.itemSize + k] = attr.getComponent(order[i], k);
+    }
+    out.setAttribute(name, new THREE.BufferAttribute(arr, attr.itemSize, attr.normalized));
+  }
+  out.setIndex(indices);
+  let cursor = 0;
+  for (let i = 0; i < mats.length; ) {
+    const mat = mats[i];
+    let j = i;
+    while (j < mats.length && mats[j] === mat) j += 1;
+    out.addGroup(cursor, (j - i) * 3, mat);
+    cursor += (j - i) * 3;
+    i = j;
+  }
+  return out;
+}
+
+/** First-person arm cut from the CC0 farmer, posed so the hand sits at the group origin. */
+export function takeViewArm(side: "R" | "L", colors: { skin: number; shirt: number }): THREE.Group | null {
+  const gltf = cache.get(MODEL.folk);
+  if (!gltf) return null;
+  const object = cloneSkinned(gltf.scene);
+  const sign = side === "R" ? 1 : -1;
+  const upper = object.getObjectByName(`UpperArm.${side}`);
+  const lower = object.getObjectByName(`LowerArm.${side}`);
+  const hand = object.getObjectByName(`Hand.${side}`);
+  if (upper) upper.rotation.set(-0.9, 0.15 * sign, 1.15 * sign);
+  if (lower) lower.rotation.set(0, 0, -0.85 * sign);
+  if (hand) hand.rotation.set(0.35, 0.2 * sign, 0.15 * sign);
+  object.traverse((obj) => {
+    const mesh = obj as THREE.SkinnedMesh;
+    if (mesh.isSkinnedMesh) mesh.skeleton.update();
+  });
+  object.updateMatrixWorld(true);
+  const drop: THREE.Object3D[] = [];
+  object.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.isMesh && !/Body/.test(mesh.name)) drop.push(mesh);
+  });
+  drop.forEach((obj) => obj.removeFromParent());
+  object.traverse((obj) => {
+    const mesh = obj as THREE.SkinnedMesh;
+    if (!mesh.isSkinnedMesh) return;
+    const next = clipArmGeometry(mesh, side);
+    if (!next) {
+      mesh.visible = false;
+      return;
+    }
+    mesh.geometry = next;
+    mesh.frustumCulled = false;
+    mesh.castShadow = true;
+    const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const tinted = list.map((mat) => {
+      const std = (mat as THREE.MeshStandardMaterial).clone();
+      const name = (std.name || "").toLowerCase();
+      std.metalness = 0;
+      std.roughness = name.includes("skin") || name.includes("beige") ? 0.72 : 0.62;
+      std.envMapIntensity = 0.2;
+      if (name.includes("skin") || name.includes("beige")) std.color = new THREE.Color(colors.skin);
+      else if (!name.includes("eye")) std.color = new THREE.Color(colors.shirt);
+      return std;
+    });
+    mesh.material = Array.isArray(mesh.material) ? tinted : tinted[0];
+  });
+  object.updateMatrixWorld(true);
+  object.traverse((obj) => {
+    const skinned = obj as THREE.SkinnedMesh;
+    if (skinned.isSkinnedMesh) skinned.skeleton.update();
+  });
+  const handAt = new THREE.Vector3();
+  if (hand) hand.getWorldPosition(handAt);
+  const wrap = new THREE.Group();
+  object.traverse((obj) => {
+    const skinned = obj as THREE.SkinnedMesh;
+    if (!skinned.isSkinnedMesh || !skinned.visible) return;
+    const baked = bakeArm(skinned, handAt);
+    if (!baked) return;
+    baked.computeBoundingBox();
+    const center = baked.boundingBox?.getCenter(new THREE.Vector3()) ?? new THREE.Vector3();
+    baked.translate(-center.x, -center.y, -center.z);
+    const list = Array.isArray(skinned.material) ? skinned.material : [skinned.material];
+    const mesh = new THREE.Mesh(baked, list.length > 1 ? list : list[0]);
+    mesh.frustumCulled = false;
+    mesh.castShadow = true;
+    wrap.add(mesh);
+  });
+  wrap.rotation.set(0.4, 0.6 * sign, 1.2 * sign);
+  wrap.scale.setScalar(0.55);
+  return wrap.children.length ? wrap : null;
+}
+
+function bakeArm(mesh: THREE.SkinnedMesh, origin: THREE.Vector3): THREE.BufferGeometry | null {
+  const src = mesh.geometry;
+  const pos = src.getAttribute("position");
+  const normal = src.getAttribute("normal");
+  const uv = src.getAttribute("uv");
+  const skinIndex = src.getAttribute("skinIndex");
+  const skinWeight = src.getAttribute("skinWeight");
+  if (!pos || !skinIndex || !skinWeight) return null;
+  mesh.skeleton.update();
+  const bones = mesh.skeleton.boneMatrices;
+  const bind = mesh.bindMatrix;
+  const bindInv = mesh.bindMatrixInverse;
+  const world = mesh.matrixWorld;
+  const outPos = new Float32Array(pos.count * 3);
+  const outN = normal ? new Float32Array(pos.count * 3) : null;
+  const v = new THREE.Vector3();
+  const acc = new THREE.Vector3();
+  const tmp = new THREE.Vector3();
+  const nrm = new THREE.Vector3();
+  const accN = new THREE.Vector3();
+  const m = new THREE.Matrix4();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos as THREE.BufferAttribute, i).applyMatrix4(bind);
+    acc.set(0, 0, 0);
+    accN.set(0, 0, 0);
+    for (let k = 0; k < 4; k++) {
+      const w = skinWeight.getComponent(i, k);
+      if (w === 0) continue;
+      m.fromArray(bones, skinIndex.getComponent(i, k) * 16);
+      acc.add(tmp.copy(v).applyMatrix4(m).multiplyScalar(w));
+      if (normal) accN.add(tmp.copy(nrm.fromBufferAttribute(normal as THREE.BufferAttribute, i)).transformDirection(m).multiplyScalar(w));
+    }
+    acc.applyMatrix4(bindInv).applyMatrix4(world).sub(origin);
+    outPos[i * 3] = acc.x;
+    outPos[i * 3 + 1] = acc.y;
+    outPos[i * 3 + 2] = acc.z;
+    if (outN) {
+      accN.normalize();
+      outN[i * 3] = accN.x;
+      outN[i * 3 + 1] = accN.y;
+      outN[i * 3 + 2] = accN.z;
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(outPos, 3));
+  if (outN) geo.setAttribute("normal", new THREE.BufferAttribute(outN, 3));
+  if (uv) geo.setAttribute("uv", uv.clone());
+  if (src.index) geo.setIndex(src.index.clone());
+  for (const group of src.groups) geo.addGroup(group.start, group.count, group.materialIndex ?? 0);
+  return geo;
+}
+
+/** Cover mesh scaled to `height`, centered on x/z, sitting on y = 0. Collider should use its bounds. */
+export function takeCover(id: CoverId, w: number, h: number, d: number): THREE.Object3D | null {
+  const gltf = cache.get(MODEL[id]);
+  if (!gltf) return null;
+  const object = gltf.scene.clone(true);
+  object.rotation.set(0, 0, 0);
+  object.position.set(0, 0, 0);
+  object.scale.set(1, 1, 1);
+  object.updateMatrixWorld(true);
+  const raw = new THREE.Box3().setFromObject(object).getSize(new THREE.Vector3());
+  if ((raw.x >= raw.z) !== (w >= d)) object.rotation.y = Math.PI / 2;
+  object.updateMatrixWorld(true);
+  const turned = new THREE.Box3().setFromObject(object).getSize(new THREE.Vector3());
+  const fit = Math.min(w / Math.max(0.001, turned.x), h / Math.max(0.001, turned.y), d / Math.max(0.001, turned.z));
+  object.scale.setScalar(fit);
+  object.updateMatrixWorld(true);
+  const fitted = new THREE.Box3().setFromObject(object);
+  object.position.x -= (fitted.min.x + fitted.max.x) / 2;
+  object.position.z -= (fitted.min.z + fitted.max.z) / 2;
+  object.position.y -= fitted.min.y;
+  object.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+  });
   return object;
 }
 

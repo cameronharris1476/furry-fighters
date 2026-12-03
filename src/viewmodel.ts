@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { WeaponId } from "./balance";
 import { createHand, type HandOptions } from "./hands";
-import { takeGunModel } from "./models";
+import { takeGunModel, takeViewArm } from "./models";
 
 export interface Viewmodel {
   root: THREE.Group;
@@ -138,101 +138,6 @@ function woodMaterial(): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({ map, color: 0xc48a48, roughness: 0.62, metalness: 0 });
 }
 
-function brushedMetal(): THREE.MeshStandardMaterial {
-  const canvas = document.createElement("canvas");
-  canvas.width = 64;
-  canvas.height = 64;
-  const g = canvas.getContext("2d");
-  if (g) {
-    g.fillStyle = "#b7c2cc";
-    g.fillRect(0, 0, 64, 64);
-    for (let y = 0; y < 64; y++) {
-      g.fillStyle = y % 2 === 0 ? "rgba(255,255,255,0.14)" : "rgba(40,50,60,0.18)";
-      g.fillRect(0, y, 64, 1);
-    }
-  }
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  return new THREE.MeshStandardMaterial({ map, color: 0xd5dde4, roughness: 0.38, metalness: 0.55 });
-}
-
-function tube(root: THREE.Object3D, owned: Bag, material: THREE.Material, radius: number, length: number, x: number, y: number, z: number): THREE.Mesh {
-  const geo = new THREE.CylinderGeometry(radius, radius, length, 16);
-  geo.rotateX(Math.PI / 2);
-  owned.geos.push(geo);
-  const mesh = new THREE.Mesh(geo, material);
-  mesh.position.set(x, y, z);
-  mesh.frustumCulled = false;
-  root.add(mesh);
-  return mesh;
-}
-
-function buildSmg(root: THREE.Object3D, owned: Bag): THREE.Vector3 {
-  const steel = brushedMetal();
-  const dark = new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.38, metalness: 0.78 });
-  const black = new THREE.MeshStandardMaterial({ color: 0x141618, roughness: 0.46, metalness: 0.55 });
-  const wood = woodMaterial();
-  owned.mats.push(steel, dark, black, wood);
-  const boreY = 0.038;
-  const receiver = addBox(root, owned, 0x3c4248, 0.046, 0.05, 0.18, 0, boreY, 0.02, 0.32);
-  receiver.material = steel;
-  addBox(root, owned, 0x1a1c20, 0.05, 0.012, 0.16, 0, boreY + 0.028, 0.02, 0.4);
-  tube(root, owned, dark, 0.012, 0.16, 0, boreY + 0.004, -0.12);
-  tube(root, owned, black, 0.016, 0.028, 0, boreY + 0.004, -0.2);
-  const sightRear = addBox(root, owned, 0x1a1c20, 0.02, 0.018, 0.012, 0, boreY + 0.042, 0.07, 0.35);
-  sightRear.material = black;
-  addBox(root, owned, 0x1a1c20, 0.008, 0.02, 0.008, 0, boreY + 0.04, -0.16, 0.35);
-  const mag = addBox(root, owned, 0x1c2024, 0.024, 0.15, 0.036, 0, boreY - 0.09, 0.01, 0.34);
-  mag.rotation.x = -0.12;
-  mag.material = black;
-  const grip = tube(root, owned, wood, 0.016, 0.09, 0, boreY - 0.03, 0.07);
-  grip.rotation.x = 0.62;
-  const guard = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.0035, 6, 14, Math.PI), black);
-  owned.geos.push(guard.geometry);
-  guard.rotation.y = Math.PI / 2;
-  guard.position.set(0, boreY - 0.03, 0.03);
-  guard.frustumCulled = false;
-  root.add(guard);
-  const stock = addBox(root, owned, 0x6b4424, 0.028, 0.055, 0.09, 0, boreY - 0.004, 0.15, 0.5);
-  stock.material = wood;
-  const pad = addBox(root, owned, 0x5a3a24, 0.036, 0.07, 0.016, 0, boreY - 0.004, 0.19, 0.55);
-  pad.material = wood;
-  addBox(root, owned, 0x2a2e32, 0.038, 0.028, 0.08, 0, boreY - 0.008, -0.02, 0.4);
-  return new THREE.Vector3(0, boreY + 0.004, -0.22);
-}
-
-function buildRifle(root: THREE.Object3D, owned: Bag): THREE.Vector3 {
-  const steel = brushedMetal();
-  const dark = new THREE.MeshStandardMaterial({ color: 0x2a2418, roughness: 0.4, metalness: 0.62 });
-  const black = new THREE.MeshStandardMaterial({ color: 0x16181a, roughness: 0.48, metalness: 0.5 });
-  const wood = woodMaterial();
-  const green = new THREE.MeshStandardMaterial({ color: 0x3d4a32, roughness: 0.55, metalness: 0.18 });
-  owned.mats.push(steel, dark, black, wood, green);
-  const boreY = 0.046;
-  const lower = addBox(root, owned, 0x3d4a32, 0.048, 0.055, 0.2, 0, boreY - 0.01, 0.04, 0.48);
-  lower.material = green;
-  const upper = addBox(root, owned, 0xc5ced6, 0.04, 0.036, 0.22, 0, boreY + 0.028, 0.01, 0.28);
-  upper.material = steel;
-  tube(root, owned, dark, 0.011, 0.34, 0, boreY + 0.02, -0.22);
-  tube(root, owned, black, 0.016, 0.04, 0, boreY + 0.02, -0.4);
-  const guard = addBox(root, owned, 0x2c3324, 0.046, 0.04, 0.16, 0, boreY + 0.004, -0.1, 0.5);
-  guard.material = green;
-  addBox(root, owned, 0x1a1c18, 0.02, 0.028, 0.016, 0, boreY + 0.052, -0.28, 0.4);
-  const rear = addBox(root, owned, 0x1a1c18, 0.022, 0.02, 0.03, 0, boreY + 0.056, 0.06, 0.35);
-  rear.material = black;
-  const mag = addBox(root, owned, 0x1a1c18, 0.028, 0.16, 0.04, 0, boreY - 0.1, 0.02, 0.36);
-  mag.rotation.x = 0.18;
-  mag.material = black;
-  const grip = tube(root, owned, wood, 0.016, 0.1, 0, boreY - 0.02, 0.1);
-  grip.rotation.x = 0.55;
-  tube(root, owned, dark, 0.008, 0.14, 0, boreY + 0.01, 0.16);
-  const stock = addBox(root, owned, 0x6b4424, 0.04, 0.07, 0.08, 0, boreY + 0.01, 0.24, 0.5);
-  stock.material = wood;
-  addBox(root, owned, 0x3d4a32, 0.05, 0.02, 0.05, 0, boreY - 0.02, 0.25, 0.5);
-  return new THREE.Vector3(0, boreY + 0.02, -0.43);
-}
-
 function buildShotgun(root: THREE.Object3D, owned: Bag): THREE.Vector3 {
   addBox(root, owned, 0x8a5a32, 0.055, 0.1, 0.2, 0, 0.02, 0.18);
   addBox(root, owned, 0x2a241c, 0.07, 0.075, 0.16, 0, 0.035, 0.02);
@@ -310,20 +215,12 @@ export function previewWeapon(id: WeaponId | "hammer" | "grenade"): THREE.Group 
   return built.root;
 }
 
-function handOpts(colors?: HandOptions): HandOptions {
-  return {
-    sleeve: true,
-    fur: colors?.fur ?? 0xe07a32,
-    sleeveColor: colors?.sleeveColor ?? 0xc4452d,
-  };
-}
-
 export function buildGun(id: WeaponId, colors?: HandOptions): Viewmodel {
   const root = new THREE.Group();
   const owned = bag();
   let muzzle = new THREE.Vector3(0, 0.04, -0.24);
   let hold = new THREE.Vector3(0.28, -0.24, -0.48);
-  const glb = id === "sidearm" || id === "shotgun" ? takeGunModel(id) : null;
+  const glb = takeGunModel(id);
   if (glb && id === "shotgun") {
     muzzle = mountGlb(root, glb);
     hold = new THREE.Vector3(0.18, -0.16, -0.22);
@@ -340,13 +237,11 @@ export function buildGun(id: WeaponId, colors?: HandOptions): Viewmodel {
     root.add(pump);
   } else if (glb) {
     muzzle = mountGlb(root, glb);
-    hold = new THREE.Vector3(0.26, -0.24, -0.46);
-  } else if (id === "smg") {
-    muzzle = buildSmg(root, owned);
-    hold = new THREE.Vector3(0.28, -0.22, -0.42);
-  } else if (id === "rifle") {
-    muzzle = buildRifle(root, owned);
-    hold = new THREE.Vector3(0.18, -0.18, -0.32);
+    hold = id === "rifle"
+      ? new THREE.Vector3(0.16, -0.18, -0.34)
+      : id === "smg"
+        ? new THREE.Vector3(0.22, -0.2, -0.4)
+        : new THREE.Vector3(0.26, -0.24, -0.46);
   } else {
     muzzle = buildPistolBoxes(root, owned);
   }
@@ -377,18 +272,18 @@ export function buildGun(id: WeaponId, colors?: HandOptions): Viewmodel {
   muzzleEmpty.position.copy(muzzle);
   pivot.add(muzzleEmpty);
   const flash = flashAt(muzzleEmpty, owned, new THREE.Vector3());
-  const opts = handOpts(colors);
-  const grip = createHand(0.012, opts);
-  grip.scale.setScalar(1.45);
-  grip.rotation.set(0.55, Math.PI, 0.15);
-  grip.position.set(0.03, -0.1, id === "rifle" ? 0.14 : 0.1);
-  pivot.add(grip);
+  const tint = { skin: colors?.fur ?? 0xe07a32, shirt: colors?.sleeveColor ?? 0xc4452d };
+  const grip = takeViewArm("R", tint);
+  if (grip) {
+    grip.position.set(0.0, 0.02, -0.02);
+    pivot.add(grip);
+  }
   if (id !== "sidearm") {
-    const support = createHand(0.01, { ...opts, sleeve: false });
-    support.scale.setScalar(1.2);
-    support.rotation.set(0.7, Math.PI, -0.2);
-    support.position.set(-0.02, -0.07, id === "rifle" ? -0.1 : id === "shotgun" ? -0.05 : 0.0);
-    pivot.add(support);
+    const support = takeViewArm("L", tint);
+    if (support) {
+      support.position.set(-0.02, 0.01, id === "rifle" ? -0.1 : -0.03);
+      pivot.add(support);
+    }
   }
   root.position.copy(hold);
   const aimDist = 2.4;

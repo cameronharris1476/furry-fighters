@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { surfaceMaterial } from "./models";
+import { surfaceMaterial, takeCover, type CoverId } from "./models";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { MapId } from "./balance";
 import { overlaps, type Collider } from "./physics";
@@ -63,160 +63,66 @@ function addBox(d: Draft, color: number, x: number, y: number, z: number, w: num
 type PropTheme = "beach" | "swamp" | "club";
 let propTheme: PropTheme = "beach";
 
-function paintTex(draw: (g: CanvasRenderingContext2D, w: number, h: number) => void, w = 128, h = 128): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = w;
-  canvas.height = h;
-  const g = canvas.getContext("2d");
-  if (g) draw(g, w, h);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  return tex;
-}
-
-function dressedMat(kind: "crate" | "rock" | "log" | "bag" | "berm"): THREE.MeshStandardMaterial {
-  if (kind === "berm") {
-    const sand = propTheme === "beach";
-    const mat = surfaceMaterial(sand ? "sand" : "wood", 1.4, 0.6, sand ? 0xe6c78a : propTheme === "swamp" ? 0x6a5a40 : 0x3a2848);
-    if (mat) return mat;
-  }
-  const tex = paintTex((g, w, h) => {
-    if (kind === "rock") {
-      g.fillStyle = "#8d8680";
-      g.fillRect(0, 0, w, h);
-      for (let i = 0; i < 40; i++) {
-        g.fillStyle = i % 2 ? "rgba(40,36,32,0.45)" : "rgba(220,210,200,0.28)";
-        g.beginPath();
-        g.ellipse((i * 37) % w, (i * 53) % h, 8 + (i % 5) * 3, 5 + (i % 3) * 2, i, 0, Math.PI * 2);
-        g.fill();
-      }
-      return;
-    }
-    if (kind === "log") {
-      g.fillStyle = "#6a4a2c";
-      g.fillRect(0, 0, w, h);
-      for (let x = 0; x < w; x += 3) {
-        g.strokeStyle = x % 2 ? "rgba(40,22,10,0.45)" : "rgba(180,130,70,0.25)";
-        g.beginPath();
-        g.moveTo(x, 0);
-        g.lineTo(x + 4, h);
-        g.stroke();
-      }
-      return;
-    }
-    if (kind === "bag") {
-      g.fillStyle = "#c4a574";
-      g.fillRect(0, 0, w, h);
-      g.strokeStyle = "#6a5030";
-      g.lineWidth = 3;
-      g.strokeRect(8, 8, w - 16, h - 16);
-      g.beginPath();
-      g.moveTo(8, h / 2);
-      g.lineTo(w - 8, h / 2);
-      g.stroke();
-      return;
-    }
-    g.fillStyle = propTheme === "club" ? "#4a3428" : "#a56a32";
-    g.fillRect(0, 0, w, h);
-    g.strokeStyle = "rgba(50,28,12,0.55)";
-    g.lineWidth = 2;
-    for (let y = 10; y < h; y += 16) {
-      g.beginPath();
-      g.moveTo(0, y);
-      g.lineTo(w, y + 2);
-      g.stroke();
-    }
-    g.strokeStyle = "rgba(30,16,8,0.8)";
-    g.lineWidth = 4;
-    g.beginPath();
-    g.moveTo(12, 12);
-    g.lineTo(w - 12, h - 12);
-    g.moveTo(w - 12, 12);
-    g.lineTo(12, h - 12);
-    g.stroke();
-  });
-  const mat = new THREE.MeshStandardMaterial({
-    map: tex,
-    color: 0xffffff,
-    roughness: kind === "rock" ? 0.94 : 0.82,
-    metalness: 0,
-  });
-  disposables.push(tex, mat);
-  return mat;
-}
-
-function addMesh(d: Draft, mesh: THREE.Mesh): void {
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  d.group.add(mesh);
-  disposables.push(mesh.geometry);
-}
-
-function addDressed(d: Draft, color: number, x: number, y: number, z: number, w: number, h: number, depth: number): void {
+function coverKind(color: number, w: number, h: number, depth: number): CoverId {
   const tint = new THREE.Color(color);
   const gray = Math.abs(tint.r - tint.g) < 0.08 && Math.abs(tint.g - tint.b) < 0.08;
   const long = Math.max(w, depth);
   const short = Math.min(w, depth);
-  const alongX = w >= depth;
-  if (long > 8) {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, depth), dressedMat("berm"));
-    mesh.position.set(x, y, z);
-    addMesh(d, mesh);
-    return;
-  }
-  if (gray) {
-    const geo = new THREE.DodecahedronGeometry(0.5, 0);
-    geo.scale(w, h, depth);
-    const mesh = new THREE.Mesh(geo, dressedMat("rock"));
-    mesh.position.set(x, h * 0.42, z);
-    mesh.rotation.y = (x + z) * 0.4;
-    addMesh(d, mesh);
-    if (short > 1.2) {
-      const pebble = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 0), dressedMat("rock"));
-      pebble.position.set(x + w * 0.28, 0.16, z + depth * 0.2);
-      pebble.castShadow = true;
-      d.group.add(pebble);
-      disposables.push(pebble.geometry);
-    }
-    return;
-  }
-  if (long > short * 1.45 && h <= 1.15) {
-    const geo = new THREE.CylinderGeometry(h * 0.42, h * 0.46, long * 0.96, 8);
-    if (alongX) geo.rotateZ(Math.PI / 2);
-    else geo.rotateX(Math.PI / 2);
-    const mesh = new THREE.Mesh(geo, dressedMat("log"));
-    mesh.position.set(x, h * 0.42, z);
-    addMesh(d, mesh);
-    return;
-  }
-  if (propTheme !== "club" && h <= 0.8 && short >= 0.6) {
-    const bag = new THREE.Mesh(new THREE.BoxGeometry(w * 0.92, h * 0.46, depth * 0.92), dressedMat("bag"));
-    bag.position.set(x, h * 0.23, z);
-    addMesh(d, bag);
-    if (h > 0.5) {
-      const top = new THREE.Mesh(new THREE.BoxGeometry(w * 0.78, h * 0.4, depth * 0.78), dressedMat("bag"));
-      top.position.set(x + 0.04, h * 0.66, z - 0.04);
-      top.rotation.y = 0.15;
-      addMesh(d, top);
-    }
-    return;
-  }
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, depth), dressedMat("crate"));
-  mesh.position.set(x, y, z);
-  addMesh(d, mesh);
-  const lip = new THREE.Mesh(new THREE.BoxGeometry(w * 1.04, 0.04, depth * 1.04), dressedMat("crate"));
-  lip.position.set(x, y + h * 0.48, z);
-  addMesh(d, lip);
+  if (long > 8) return "fence";
+  if (gray || propTheme === "beach" && h >= 0.9 && short > 1.2) return "rock";
+  if (long > short * 1.4 && h <= 1.2) return "log";
+  if (h <= 0.8) return "bags";
+  if (propTheme === "club" && Math.round(w + depth) % 2 === 0) return "barrel";
+  return "crate";
+}
+
+function placeCover(d: Draft, id: CoverId, x: number, z: number, w: number, h: number, depth: number): THREE.Box3 | null {
+  const mesh = takeCover(id, w, h, depth);
+  if (!mesh) return null;
+  mesh.position.x += x;
+  mesh.position.z += z;
+  d.group.add(mesh);
+  return new THREE.Box3().setFromObject(mesh);
 }
 
 function solid(d: Draft, color: number, x: number, z: number, w: number, depth: number, h: number): void {
-  d.colliders.push({ type: "aabb", minX: x - w / 2, maxX: x + w / 2, minY: 0, maxY: h, minZ: z - depth / 2, maxZ: z + depth / 2 });
   if (h >= 1.7) {
     addBox(d, color, x, h / 2, z, w, h, depth);
+    d.colliders.push({ type: "aabb", minX: x - w / 2, maxX: x + w / 2, minY: 0, maxY: h, minZ: z - depth / 2, maxZ: z + depth / 2 });
     return;
   }
-  addDressed(d, color, x, h / 2, z, w, h, depth);
+  const kind = coverKind(color, w, h, depth);
+  const long = Math.max(w, depth);
+  if (kind === "fence" && long > 8) {
+    const alongX = w >= depth;
+    const span = alongX ? w : depth;
+    const step = 2.4;
+    const count = Math.max(1, Math.round(span / step));
+    for (let i = 0; i < count; i++) {
+      const t = -span / 2 + (i + 0.5) * (span / count);
+      const piece = takeCover("fence", alongX ? step * 0.96 : depth, h, alongX ? depth : step * 0.96);
+      if (!piece) continue;
+      piece.position.x += alongX ? x + t : x;
+      piece.position.z += alongX ? z : z + t;
+      d.group.add(piece);
+    }
+    d.colliders.push({ type: "aabb", minX: x - w / 2, maxX: x + w / 2, minY: 0, maxY: h, minZ: z - depth / 2, maxZ: z + depth / 2 });
+    return;
+  }
+  const bounds = placeCover(d, kind, x, z, w, h, depth);
+  if (!bounds) {
+    d.colliders.push({ type: "aabb", minX: x - w / 2, maxX: x + w / 2, minY: 0, maxY: h, minZ: z - depth / 2, maxZ: z + depth / 2 });
+    return;
+  }
+  d.colliders.push({
+    type: "aabb",
+    minX: bounds.min.x,
+    maxX: bounds.max.x,
+    minY: 0,
+    maxY: Math.max(0.2, bounds.max.y),
+    minZ: bounds.min.z,
+    maxZ: bounds.max.z,
+  });
 }
 
 function timber(d: Draft, x: number, z: number, w: number, depth: number, h: number, y = 0): void {
@@ -493,14 +399,13 @@ function beach(): MapRuntime {
   d.colliders.push({ type: "aabb", minX: -36.4, maxX: -32.4, minY: 0, maxY: 2.6, minZ: 22.6, maxZ: 28.4 });
   d.colliders.push({ type: "aabb", minX: 33.2, maxX: 36.4, minY: 0, maxY: 2.6, minZ: -33.2, maxZ: -30.2 });
   d.colliders.push({ type: "aabb", minX: -36.4, maxX: -33.2, minY: 0, maxY: 2.6, minZ: -33.2, maxZ: -30.2 });
-  for (let x = -32; x <= 32; x += 3.6) {
-    const geo = new THREE.DodecahedronGeometry(0.42 + (Math.abs(x) % 5) * 0.05, 0);
-    const mat = new THREE.MeshStandardMaterial({ color: 0x8d8680, roughness: 0.92, metalness: 0 });
-    const rock = new THREE.Mesh(geo, mat);
-    rock.position.set(x, 0.32, 26.7 + (Math.abs(x) % 2) * 0.18);
-    rock.castShadow = true;
+  for (let x = -28; x <= 28; x += 7) {
+    const rock = takeCover("rock", 0.9, 0.55, 0.8);
+    if (!rock) continue;
+    rock.position.x += x;
+    rock.position.z += 26.6;
+    rock.rotation.y = x * 0.2;
     d.group.add(rock);
-    disposables.push(geo, mat);
   }
   timber(d, 5, 3.4, 5.2, 0.45, 1.15);
   timber(d, 8.4, 0.6, 0.45, 4.2, 1.15);

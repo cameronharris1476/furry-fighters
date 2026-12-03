@@ -54,7 +54,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { dressMap, surfaceMaterial } from "./models";
+import { dressMap, surfaceMaterial, takeViewArm } from "./models";
 import { Hud, type HudState, type ShopModel } from "./ui";
 import { buildGun, type Viewmodel } from "./viewmodel";
 import { createRagdoll, stepRagdoll, type Ragdoll } from "./ragdoll";
@@ -849,7 +849,7 @@ export class Game {
     face.rotation.z = Math.PI / 2;
     face.position.set(0.054, -0.01, -0.19);
     const folk = folkById(this.folkId);
-    const grip = createHand(0.015, { sleeve: true, fur: folk.skin, sleeveColor: folk.shirt });
+    const grip = takeViewArm("R", { skin: folk.skin, shirt: folk.shirt }) ?? createHand(0.015, { sleeve: true, fur: folk.skin, sleeveColor: folk.shirt });
     grip.position.set(0, -0.01, -0.09);
     wrist.add(grip, handle, wrap, head, face);
     elbow.add(wrist);
@@ -3831,6 +3831,9 @@ export class Game {
         return report;
       },
       lookAt: (kind?: EnemyKind) => game.lookAt(kind),
+      hideGun: () => {
+        if (game.view) game.view.root.visible = false;
+      },
       turnGun: () => {
         const view = game.view;
         if (!view) return;
