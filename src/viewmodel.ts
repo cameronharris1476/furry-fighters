@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { WeaponId } from "./balance";
-import { createHand } from "./hands";
+import { createHand, type HandOptions } from "./hands";
 import { takeGunModel } from "./models";
 
 export interface Viewmodel {
@@ -170,49 +170,67 @@ function tube(root: THREE.Object3D, owned: Bag, material: THREE.Material, radius
 
 function buildSmg(root: THREE.Object3D, owned: Bag): THREE.Vector3 {
   const steel = brushedMetal();
-  const dark = new THREE.MeshStandardMaterial({ color: 0x2a2e32, roughness: 0.42, metalness: 0.72 });
-  const black = new THREE.MeshStandardMaterial({ color: 0x1b1c1e, roughness: 0.5, metalness: 0.4 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.38, metalness: 0.78 });
+  const black = new THREE.MeshStandardMaterial({ color: 0x141618, roughness: 0.46, metalness: 0.55 });
   const wood = woodMaterial();
   owned.mats.push(steel, dark, black, wood);
-  const boreY = 0.034;
-  const body = tube(root, owned, steel, 0.026, 0.15, 0, boreY - 0.004, 0.01);
-  body.scale.set(1.2, 0.72, 1);
-  tube(root, owned, dark, 0.011, 0.1, 0, boreY, -0.09);
-  tube(root, owned, black, 0.015, 0.018, 0, boreY, -0.148);
-  addBox(root, owned, 0x4a5158, 0.014, 0.01, 0.11, 0, boreY + 0.026, 0.005, 0.4);
-  addBox(root, owned, 0x1b1c1e, 0.008, 0.018, 0.008, 0, boreY + 0.03, -0.13, 0.45);
-  addBox(root, owned, 0x1b1c1e, 0.016, 0.012, 0.02, 0, boreY + 0.032, 0.04, 0.45);
-  const mag = addBox(root, owned, 0x23272b, 0.02, 0.12, 0.032, 0, boreY - 0.09, -0.015, 0.4);
-  mag.rotation.x = -0.08;
-  const grip = tube(root, owned, wood, 0.015, 0.075, 0, boreY - 0.03, 0.055);
-  grip.rotation.x = 0.7;
-  const guard = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.0035, 6, 12, Math.PI), black);
+  const boreY = 0.038;
+  const receiver = addBox(root, owned, 0x3c4248, 0.046, 0.05, 0.18, 0, boreY, 0.02, 0.32);
+  receiver.material = steel;
+  addBox(root, owned, 0x1a1c20, 0.05, 0.012, 0.16, 0, boreY + 0.028, 0.02, 0.4);
+  tube(root, owned, dark, 0.012, 0.16, 0, boreY + 0.004, -0.12);
+  tube(root, owned, black, 0.016, 0.028, 0, boreY + 0.004, -0.2);
+  const sightRear = addBox(root, owned, 0x1a1c20, 0.02, 0.018, 0.012, 0, boreY + 0.042, 0.07, 0.35);
+  sightRear.material = black;
+  addBox(root, owned, 0x1a1c20, 0.008, 0.02, 0.008, 0, boreY + 0.04, -0.16, 0.35);
+  const mag = addBox(root, owned, 0x1c2024, 0.024, 0.15, 0.036, 0, boreY - 0.09, 0.01, 0.34);
+  mag.rotation.x = -0.12;
+  mag.material = black;
+  const grip = tube(root, owned, wood, 0.016, 0.09, 0, boreY - 0.03, 0.07);
+  grip.rotation.x = 0.62;
+  const guard = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.0035, 6, 14, Math.PI), black);
   owned.geos.push(guard.geometry);
   guard.rotation.y = Math.PI / 2;
-  guard.position.set(0, boreY - 0.028, 0.02);
+  guard.position.set(0, boreY - 0.03, 0.03);
   guard.frustumCulled = false;
   root.add(guard);
-  const stock = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.004, 6, 14), dark);
-  owned.geos.push(stock.geometry);
-  stock.rotation.y = Math.PI / 2;
-  stock.position.set(0.012, boreY, 0.09);
-  stock.frustumCulled = false;
-  root.add(stock);
-  addBox(root, owned, 0x3a4148, 0.008, 0.012, 0.04, 0.02, boreY, -0.02, 0.35);
-  return new THREE.Vector3(0, boreY, -0.16);
+  const stock = addBox(root, owned, 0x6b4424, 0.028, 0.055, 0.09, 0, boreY - 0.004, 0.15, 0.5);
+  stock.material = wood;
+  const pad = addBox(root, owned, 0x5a3a24, 0.036, 0.07, 0.016, 0, boreY - 0.004, 0.19, 0.55);
+  pad.material = wood;
+  addBox(root, owned, 0x2a2e32, 0.038, 0.028, 0.08, 0, boreY - 0.008, -0.02, 0.4);
+  return new THREE.Vector3(0, boreY + 0.004, -0.22);
 }
 
 function buildRifle(root: THREE.Object3D, owned: Bag): THREE.Vector3 {
-  addBox(root, owned, 0x3d4a34, 0.062, 0.078, 0.22, 0, 0.02, 0.02);
-  addBox(root, owned, 0x2c3828, 0.048, 0.046, 0.18, 0, 0.02, -0.16);
-  addBarrel(root, owned, 0x1a1e18, 0.011, 0.26, 0, 0.034, -0.28);
-  addBarrel(root, owned, 0x111410, 0.016, 0.03, 0, 0.034, -0.42);
-  addBox(root, owned, 0x1a1e16, 0.03, 0.15, 0.05, 0, -0.08, 0.02);
-  addBox(root, owned, 0x2a241c, 0.032, 0.1, 0.04, 0, -0.04, 0.1);
-  addBox(root, owned, 0x3a3428, 0.04, 0.07, 0.16, 0, 0.02, 0.2);
-  addBox(root, owned, 0x1c2218, 0.012, 0.04, 0.012, 0, 0.06, -0.38);
-  addBox(root, owned, 0x1c2218, 0.02, 0.028, 0.03, 0, 0.07, 0.04);
-  return new THREE.Vector3(0, 0.034, -0.45);
+  const steel = brushedMetal();
+  const dark = new THREE.MeshStandardMaterial({ color: 0x2a2418, roughness: 0.4, metalness: 0.62 });
+  const black = new THREE.MeshStandardMaterial({ color: 0x16181a, roughness: 0.48, metalness: 0.5 });
+  const wood = woodMaterial();
+  const green = new THREE.MeshStandardMaterial({ color: 0x3d4a32, roughness: 0.55, metalness: 0.18 });
+  owned.mats.push(steel, dark, black, wood, green);
+  const boreY = 0.046;
+  const lower = addBox(root, owned, 0x3d4a32, 0.048, 0.055, 0.2, 0, boreY - 0.01, 0.04, 0.48);
+  lower.material = green;
+  const upper = addBox(root, owned, 0xc5ced6, 0.04, 0.036, 0.22, 0, boreY + 0.028, 0.01, 0.28);
+  upper.material = steel;
+  tube(root, owned, dark, 0.011, 0.34, 0, boreY + 0.02, -0.22);
+  tube(root, owned, black, 0.016, 0.04, 0, boreY + 0.02, -0.4);
+  const guard = addBox(root, owned, 0x2c3324, 0.046, 0.04, 0.16, 0, boreY + 0.004, -0.1, 0.5);
+  guard.material = green;
+  addBox(root, owned, 0x1a1c18, 0.02, 0.028, 0.016, 0, boreY + 0.052, -0.28, 0.4);
+  const rear = addBox(root, owned, 0x1a1c18, 0.022, 0.02, 0.03, 0, boreY + 0.056, 0.06, 0.35);
+  rear.material = black;
+  const mag = addBox(root, owned, 0x1a1c18, 0.028, 0.16, 0.04, 0, boreY - 0.1, 0.02, 0.36);
+  mag.rotation.x = 0.18;
+  mag.material = black;
+  const grip = tube(root, owned, wood, 0.016, 0.1, 0, boreY - 0.02, 0.1);
+  grip.rotation.x = 0.55;
+  tube(root, owned, dark, 0.008, 0.14, 0, boreY + 0.01, 0.16);
+  const stock = addBox(root, owned, 0x6b4424, 0.04, 0.07, 0.08, 0, boreY + 0.01, 0.24, 0.5);
+  stock.material = wood;
+  addBox(root, owned, 0x3d4a32, 0.05, 0.02, 0.05, 0, boreY - 0.02, 0.25, 0.5);
+  return new THREE.Vector3(0, boreY + 0.02, -0.43);
 }
 
 function buildShotgun(root: THREE.Object3D, owned: Bag): THREE.Vector3 {
@@ -248,7 +266,7 @@ function hammerProp(): THREE.Group {
   const face = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.018, 10), steel);
   face.rotation.z = Math.PI / 2;
   face.position.set(0.06, 0, -0.1);
-  const hand = createHand(0.014, { arm: false });
+  const hand = createHand(0.014, { arm: false, sleeve: false, fur: 0xe07a32, sleeveColor: 0xc4452d });
   hand.position.z = 0.02;
   rig.add(handle, wrap, head, face, hand);
   return rig;
@@ -271,7 +289,7 @@ function grenadeProp(): THREE.Group {
   );
   pin.rotation.x = Math.PI / 2;
   pin.position.y = 0.07;
-  const hand = createHand(0.042, { arm: false });
+  const hand = createHand(0.042, { arm: false, sleeve: false, fur: 0xe07a32, sleeveColor: 0xc4452d });
   hand.rotation.set(0.9, 0.2, 0.15);
   rig.add(body, cap, pin, hand);
   return rig;
@@ -285,12 +303,6 @@ export function previewWeapon(id: WeaponId | "hammer" | "grenade"): THREE.Group 
   built.root.position.set(0, 0, 0);
   built.root.rotation.set(0, Math.PI, 0);
   built.flash.visible = false;
-  if (id !== "sidearm") {
-    const support = createHand(id === "shotgun" ? 0.016 : 0.012, { arm: false });
-    support.position.set(0, -0.01, id === "rifle" ? -0.2 : id === "shotgun" ? -0.14 : -0.08);
-    support.rotation.set(-1.15, Math.PI, 0.35);
-    built.root.add(support);
-  }
   built.root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (mesh.isMesh) mesh.frustumCulled = false;
@@ -298,7 +310,15 @@ export function previewWeapon(id: WeaponId | "hammer" | "grenade"): THREE.Group 
   return built.root;
 }
 
-export function buildGun(id: WeaponId): Viewmodel {
+function handOpts(colors?: HandOptions): HandOptions {
+  return {
+    sleeve: true,
+    fur: colors?.fur ?? 0xe07a32,
+    sleeveColor: colors?.sleeveColor ?? 0xc4452d,
+  };
+}
+
+export function buildGun(id: WeaponId, colors?: HandOptions): Viewmodel {
   const root = new THREE.Group();
   const owned = bag();
   let muzzle = new THREE.Vector3(0, 0.04, -0.24);
@@ -357,10 +377,19 @@ export function buildGun(id: WeaponId): Viewmodel {
   muzzleEmpty.position.copy(muzzle);
   pivot.add(muzzleEmpty);
   const flash = flashAt(muzzleEmpty, owned, new THREE.Vector3());
-  const grip = createHand(0.013, { arm: false });
-  grip.rotation.set(-1.05, 0.15, 0.35);
-  grip.position.set(0.02, -0.055, 0.03);
+  const opts = handOpts(colors);
+  const grip = createHand(0.012, opts);
+  grip.scale.setScalar(1.45);
+  grip.rotation.set(0.55, Math.PI, 0.15);
+  grip.position.set(0.03, -0.1, id === "rifle" ? 0.14 : 0.1);
   pivot.add(grip);
+  if (id !== "sidearm") {
+    const support = createHand(0.01, { ...opts, sleeve: false });
+    support.scale.setScalar(1.2);
+    support.rotation.set(0.7, Math.PI, -0.2);
+    support.position.set(-0.02, -0.07, id === "rifle" ? -0.1 : id === "shotgun" ? -0.05 : 0.0);
+    pivot.add(support);
+  }
   root.position.copy(hold);
   const aimDist = 2.4;
   const aimYaw = Math.atan2(hold.x + muzzle.x, aimDist);

@@ -47,7 +47,8 @@ import { buildMap, disposeMap, pushFromSeals, playerSeals, type MapRuntime, type
 import { buildNav, findPath, type NavGrid } from "./nav";
 import { resolveQuality } from "./quality";
 import { Session, inviteBody, smsInvite, type AbilityPacket, type EnemySnap, type ShotPacket, type WorldSnap } from "./net";
-import { firstWall, forActors, moveCircle, overlaps, raySphere, type Collider } from "./physics";
+import { firstWall, forActors, moveCircle, overlaps, raySphere, standHeight, type Collider } from "./physics";
+import { assistEnabled, loadAim, saveAim, type AimSettings } from "./aim";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
@@ -391,6 +392,11 @@ export class Game {
   private stepT = 0;
   private lookSensitivity = 1.15;
   private fireSensitivity = 0.9;
+  private aim: AimSettings = loadAim();
+  private adsBlend = 0;
+  private assistSlow = 1;
+  private assistYaw = 0;
+  private assistPitch = 0;
   private chatOpen = false;
   private saveAt = 0;
   private creditId: string | null = null;
@@ -440,12 +446,23 @@ export class Game {
     this.scene.add(this.camera);
     this.ringGeo.rotateX(-Math.PI / 2);
     this.spawnPools();
-    const lookRaw = localStorage.getItem("furry-front-look");
-    this.setLookSensitivity(lookRaw == null ? 1.15 : Number(lookRaw));
-    const fireRaw = localStorage.getItem("furry-front-fire");
-    const legacyAim = Number(localStorage.getItem("furry-front-sens"));
-    const fireDefault = Number.isFinite(legacyAim) && legacyAim > 0 ? (legacyAim / 0.65) * 0.9 : 0.9;
-    this.setFireSensitivity(fireRaw == null ? fireDefault : Number(fireRaw));
+    if (!localStorage.getItem("furry-aim")) {
+      const legacyAim = Number(localStorage.getItem("furry-front-sens"));
+      if (!localStorage.getItem("furry-front-fire") && Number.isFinite(legacyAim) && legacyAim > 0) {
+        this.aim.fire = (legacyAim / 0.65) * 0.9;
+      }
+    }
+    this.aim = saveAim(this.aim);
+    this.lookSensitivity = this.aim.look;
+    this.fireSensitivity = this.aim.fire;
+    this.input.setAdsMode(this.aim.adsMode);
+    this.hud.setLookSensitivity(this.aim.look);
+    this.hud.setFireSensitivity(this.aim.fire);
+    this.hud.syncAim(this.aim);
+    this.applyCrosshair();
+    const refreshAim = () => this.hud.syncAim(this.aim);
+    window.matchMedia("(pointer: fine)").addEventListener("change", refreshAim);
+    window.addEventListener("resize", refreshAim);
     this.folkId = folkById(localStorage.getItem("furry-front-folk")).id;
     this.session.folk = this.folkId;
     this.hud.markFolk(this.folkId);
@@ -600,10 +617,14 @@ export class Game {
     this.time += dt;
     if (this.map) this.map.update(this.time);
     this.applyInteract();
+    this.adsBlend = THREE.MathUtils.damp(this.adsBlend, this.input.aiming() ? 1 : 0, 14, dt);
+    this.hud.setAds(this.adsBlend > 0.45);
+    this.measureAssist();
     const look = this.input.consumeLook();
     const fireLook = this.input.consumeFireLook();
-    this.applyLook(look.x, look.y, look.touch ? 0.0046 * this.lookSensitivity : 0.00215 * this.lookSensitivity);
-    this.applyLook(fireLook.x, fireLook.y, 0.0042 * this.fireSensitivity);
+    this.applyLook(look.x, look.y, look.touch ? 0.0046 : 0.00215, look.touch ? "touch" : "mouse");
+    this.applyLook(fireLook.x, fireLook.y, 0.0042, "fire");
+    this.pullAssist(dt);
     if (this.session.role === "client") {
       this.clientSim(dt, edges);
       return;
@@ -660,7 +681,7 @@ export class Game {
     p.kx *= Math.max(0, 1 - dt * 7);
     p.kz *= Math.max(0, 1 - dt * 7);
     const cols = this.playerColliders();
-    const kb = moveCircle(p.x, p.z, PLAYER_R, p.kx * dt, p.kz * dt, cols);
+    const kb = moveCircle(p.x, p.z, PLAYER_R, p.kx * dt, p.kz * dt, cols, p.y);
     p.x = kb.x;
     p.z = kb.z;
 
@@ -673,7 +694,7 @@ export class Game {
       p.dashT = 0;
     } else if (p.dashT > 0) {
       p.dashT -= dt;
-      const step = moveCircle(p.x, p.z, PLAYER_R, p.dashX * 16 * dt, p.dashZ * 16 * dt, cols);
+      const step = moveCircle(p.x, p.z, PLAYER_R, p.dashX * 16 * dt, p.dashZ * 16 * dt, cols, p.y);
       moving = true;
       p.x = step.x;
       p.z = step.z;
@@ -682,22 +703,24 @@ export class Game {
       const fz = -Math.cos(p.yaw);
       const rx = Math.cos(p.yaw);
       const rz = -Math.sin(p.yaw);
-      const step = moveCircle(p.x, p.z, PLAYER_R, (fx * mv.y + rx * mv.x) * speed * dt, (fz * mv.y + rz * mv.x) * speed * dt, cols);
+      const step = moveCircle(p.x, p.z, PLAYER_R, (fx * mv.y + rx * mv.x) * speed * dt, (fz * mv.y + rz * mv.x) * speed * dt, cols, p.y);
       moving = true;
       p.x = step.x;
       p.z = step.z;
     }
-    if (edges.jump && p.y <= 0.04) {
+    const floor = standHeight(p.x, p.z, PLAYER_R, cols, p.y);
+    if (edges.jump && p.vy === 0 && p.y <= floor + 0.06) {
       p.vy = jumpVelocity(this.build);
       this.audio.jump();
     }
     p.vy -= GRAVITY * dt;
     p.y += p.vy * dt;
-    if (p.y <= 0) {
-      p.y = 0;
-      p.vy = 0;
+    const landed = standHeight(p.x, p.z, PLAYER_R, cols, p.y);
+    if (p.y <= landed) {
+      p.y = landed;
+      if (p.vy < 0) p.vy = 0;
     }
-    if (moving && p.y <= 0.02) {
+    if (moving && p.y <= landed + 0.04) {
       this.stepT -= dt;
       if (this.stepT <= 0) {
         this.stepT = 0.42;
@@ -739,6 +762,11 @@ export class Game {
     const p = this.player;
     const bob = Math.sin(this.time * 9) * (moving ? 0.03 : 0);
     const mag = this.reduced ? 0 : this.shake;
+    const zoom = this.aim.fov + (this.aim.fov * 0.78 - this.aim.fov) * this.adsBlend;
+    if (Math.abs(this.camera.fov - zoom) > 0.05) {
+      this.camera.fov = zoom;
+      this.camera.updateProjectionMatrix();
+    }
     this.camera.position.set(p.x + (Math.random() - 0.5) * mag * 0.07, p.y + 1.55 - this.downCam * 0.95 + bob + (Math.random() - 0.5) * mag * 0.05, p.z);
     this.camera.rotation.order = "YXZ";
     this.camera.rotation.y = p.yaw;
@@ -791,7 +819,11 @@ export class Game {
   }
 
   private ensureTools(): void {
-    if (this.hammer && this.reviveHand) return;
+    if (this.hammer && this.reviveHand && this.hammer.userData.folk === this.folkId) return;
+    if (this.hammer) this.camera.remove(this.hammer);
+    if (this.reviveHand) this.camera.remove(this.reviveHand);
+    this.hammer = null;
+    this.reviveHand = null;
     const wood = new THREE.MeshStandardMaterial({ map: woodGrainTexture(), color: 0xc48a48, roughness: 0.62, metalness: 0 });
     const steel = new THREE.MeshStandardMaterial({ color: 0xb7c0c8, roughness: 0.28, metalness: 0.72 });
     const hammer = new THREE.Group();
@@ -816,12 +848,14 @@ export class Game {
     const face = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.016, 14), steel);
     face.rotation.z = Math.PI / 2;
     face.position.set(0.054, -0.01, -0.19);
-    const grip = createHand(0.015, { sleeve: true });
+    const folk = folkById(this.folkId);
+    const grip = createHand(0.015, { sleeve: true, fur: folk.skin, sleeveColor: folk.shirt });
     grip.position.set(0, -0.01, -0.09);
     wrist.add(grip, handle, wrap, head, face);
     elbow.add(wrist);
     hammer.add(elbow);
     hammer.visible = false;
+    hammer.userData.folk = this.folkId;
     this.camera.add(hammer);
     this.camera.updateMatrixWorld(true);
     const aim = new THREE.Vector3(0.1, -0.08, -0.48);
@@ -860,7 +894,7 @@ export class Game {
     const needle = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.0015, 0.05, 8), steel);
     needle.rotation.x = Math.PI / 2;
     needle.position.set(0, 0, -0.22);
-    const stimHand = createHand(0.028, { arm: false });
+    const stimHand = createHand(0.028, { arm: false, sleeve: false, fur: folkById(this.folkId).skin, sleeveColor: folkById(this.folkId).shirt });
     stimHand.position.copy(vial.position);
     stim.add(stimHand, vial, liquid, cap, needle);
     stim.visible = false;
@@ -870,6 +904,7 @@ export class Game {
 
   private tryFire(dt: number): void {
     const gun = computeGun(this.build, this.player.weapon);
+    const spreadDeg = gun.spread * (this.adsBlend > 0.55 ? 0.7 : 1);
     this.player.shotT = Math.max(0, this.player.shotT - dt);
     if (this.player.reloadT > 0) {
       this.player.reloadT -= dt;
@@ -904,13 +939,13 @@ export class Game {
         dz: _aim.z,
         damage: gun.damage,
         pellets: gun.pellets,
-        spread: gun.spread,
+        spread: spreadDeg,
         range: gun.range,
         falloff: gun.falloff,
         head: headshotMul(this.build),
       });
       this.traceFromGun = true;
-      const painted = this.paintShot(ox, oy, oz, _aim.x, _aim.y, _aim.z, gun.pellets, gun.spread, gun.range);
+      const painted = this.paintShot(ox, oy, oz, _aim.x, _aim.y, _aim.z, gun.pellets, spreadDeg, gun.range);
       this.traceFromGun = false;
       if (painted !== "miss") {
         this.audio.hit();
@@ -918,7 +953,7 @@ export class Game {
       }
       return;
     }
-    const spread = THREE.MathUtils.degToRad(gun.spread);
+    const spread = THREE.MathUtils.degToRad(spreadDeg);
     this.creditId = null;
     _origin.set(ox, oy, oz);
     let landed = false;
@@ -947,7 +982,7 @@ export class Game {
       dz: _aim.z,
       damage: gun.damage,
       pellets: gun.pellets,
-      spread: gun.spread,
+      spread: spreadDeg,
       range: gun.range,
       falloff: gun.falloff,
       seq: this.fxShots,
@@ -1954,7 +1989,8 @@ export class Game {
       this.camera.remove(this.view.root);
       this.view.dispose();
     }
-    this.view = buildGun(id);
+    const folk = folkById(this.folkId);
+    this.view = buildGun(id, { fur: folk.skin, sleeveColor: folk.shirt });
     this.camera.add(this.view.root);
     this.player.weapon = id;
     this.player.reloadT = 0;
@@ -2270,13 +2306,85 @@ export class Game {
   }
 
   setLookSensitivity(v: number): void {
-    this.lookSensitivity = THREE.MathUtils.clamp(Number.isFinite(v) ? v : 1.15, 0.4, 2.6);
-    this.hud.setLookSensitivity(this.lookSensitivity);
+    this.setAim({ look: v });
   }
 
   setFireSensitivity(v: number): void {
-    this.fireSensitivity = THREE.MathUtils.clamp(Number.isFinite(v) ? v : 0.9, 0.35, 2.2);
-    this.hud.setFireSensitivity(this.fireSensitivity);
+    this.setAim({ fire: v });
+  }
+
+  setAim(patch: Partial<AimSettings>): void {
+    this.aim = saveAim({ ...this.aim, ...patch });
+    this.lookSensitivity = this.aim.look;
+    this.fireSensitivity = this.aim.fire;
+    this.input.setAdsMode(this.aim.adsMode);
+    this.hud.setLookSensitivity(this.aim.look);
+    this.hud.setFireSensitivity(this.aim.fire);
+    this.hud.syncAim(this.aim);
+    this.applyCrosshair();
+    if (this.adsBlend < 0.05) {
+      this.camera.fov = this.aim.fov;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  private applyCrosshair(): void {
+    const cross = document.getElementById("cross");
+    if (!cross) return;
+    cross.classList.remove("dot", "circle");
+    if (this.aim.cross !== "cross") cross.classList.add(this.aim.cross);
+    cross.style.setProperty("--cross", this.aim.crossColor);
+  }
+
+  private measureAssist(): void {
+    this.assistSlow = 1;
+    this.assistYaw = 0;
+    this.assistPitch = 0;
+    const power = (this.aim.strength / 100) * (this.adsBlend > 0.55 ? 1 : this.aim.hip / 100);
+    if (!assistEnabled(this.aim.assistMode) || power <= 0 || this.phase === "menu" || this.phase === "gameover") return;
+    this.camera.getWorldDirection(_aim);
+    const origin = this.camera.position;
+    let bestDot = 0.975;
+    let yaw = 0;
+    let pitch = 0;
+    for (const e of this.enemies) {
+      if (!e.alive) continue;
+      const dx = e.x - origin.x;
+      const dy = e.y + e.height * 0.62 - origin.y;
+      const dz = e.z - origin.z;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist < 1.5 || dist > 28) continue;
+      const dot = (dx * _aim.x + dy * _aim.y + dz * _aim.z) / dist;
+      if (dot <= bestDot) continue;
+      bestDot = dot;
+      yaw = Math.atan2(-dx, -dz) - this.player.yaw;
+      while (yaw > Math.PI) yaw -= Math.PI * 2;
+      while (yaw < -Math.PI) yaw += Math.PI * 2;
+      const flat = Math.hypot(dx, dz) || 0.001;
+      pitch = Math.atan2(dy, flat) - this.player.pitch;
+    }
+    if (bestDot <= 0.975) return;
+    const close = bestDot > 0.993;
+    this.assistSlow = 1 - power * (close ? 0.62 : 0.28);
+    this.assistYaw = THREE.MathUtils.clamp(yaw, -0.45, 0.45) * power;
+    this.assistPitch = THREE.MathUtils.clamp(pitch, -0.35, 0.35) * power * (close ? 0.45 : 1);
+  }
+
+  private pullAssist(dt: number): void {
+    if (this.assistYaw === 0 && this.assistPitch === 0) return;
+    const pull = 2.4 * dt;
+    this.player.yaw += this.assistYaw * pull;
+    this.player.pitch = THREE.MathUtils.clamp(this.player.pitch + this.assistPitch * pull, -1.15, 1.15);
+  }
+
+  private shapeTouch(dx: number, dy: number): { x: number; y: number } | null {
+    const mag = Math.hypot(dx, dy);
+    if (mag <= this.aim.deadzone) return null;
+    const expo = this.aim.curve;
+    const norm = (mag - this.aim.deadzone) / 42;
+    const shaped = Math.pow(Math.max(0.001, norm), expo) * 42;
+    const scale = shaped / mag;
+    return { x: dx * scale, y: dy * scale };
   }
 
   toggleChat(): void {
@@ -2296,11 +2404,20 @@ export class Game {
     this.hud.pushChat({ name: this.session.name, folk: folkById(this.folkId).name, text: clean }, this.chatOpen);
   }
 
-  private applyLook(dx: number, dy: number, scale: number): void {
-    const mag = Math.hypot(dx, dy);
-    const boost = mag < 8 ? 1 : 1 + Math.min(0.4, (mag - 8) / 72);
-    this.player.yaw -= dx * boost * scale;
-    this.player.pitch = THREE.MathUtils.clamp(this.player.pitch - dy * boost * scale, -1.15, 1.15);
+  private applyLook(dx: number, dy: number, scale: number, kind: "mouse" | "touch" | "fire"): void {
+    let x = dx;
+    let y = dy;
+    if (kind !== "mouse") {
+      const shaped = this.shapeTouch(x, y);
+      if (!shaped) return;
+      x = shaped.x;
+      y = shaped.y;
+    }
+    if (this.aim.invertY) y = -y;
+    const sens = kind === "mouse" ? this.aim.mouse : kind === "fire" ? this.aim.fire : this.aim.look;
+    const adsMul = 1 - this.adsBlend * (1 - this.aim.adsSens);
+    this.player.yaw -= x * scale * sens * adsMul * this.assistSlow;
+    this.player.pitch = THREE.MathUtils.clamp(this.player.pitch - y * scale * sens * adsMul * this.assistSlow, -1.15, 1.15);
   }
 
   setMusicVolume(v: number): void {
@@ -3714,6 +3831,16 @@ export class Game {
         return report;
       },
       lookAt: (kind?: EnemyKind) => game.lookAt(kind),
+      turnGun: () => {
+        const view = game.view;
+        if (!view) return;
+        game.freeze = true;
+        view.root.position.set(0.0, -0.02, -0.7);
+        view.root.rotation.set(0.25, -0.85, 0.08);
+      },
+      aside: () => {
+        for (const e of game.enemies) if (e.alive) e.yaw = game.player.yaw + Math.PI / 2;
+      },
       facePlayer: () => game.faceAll(),
       addCoins: (n: number) => {
         game.coinsN += n;

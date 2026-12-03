@@ -42,6 +42,7 @@ const hud = new Hud({
     localStorage.setItem("furry-front-fire", String(v));
     game.setFireSensitivity(v);
   },
+  onAim: (patch) => game.setAim(patch),
   onMusic: (v) => {
     localStorage.setItem("furry-front-music", String(v));
     game.setMusicVolume(v);

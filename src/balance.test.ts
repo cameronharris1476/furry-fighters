@@ -96,7 +96,7 @@ assert.ok(grenadeRadius(nade) > 8.4);
 assert.ok(!REWARDS.some((r) => r.effect.type === "jump" || r.id === "springs" || r.id === "bunnies"));
 const springy = createBuild();
 springy.jump = 3;
-assert.equal(jumpVelocity(springy), 7.5);
+assert.equal(jumpVelocity(springy), 8.5);
 for (let i = 0; i < 40; i++) {
   const rolledSolo = rollReward("neon", () => i / 40, false);
   assert.equal(rolledSolo.coop, undefined);

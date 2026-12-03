@@ -6,22 +6,39 @@ export function forActors(colliders: Collider[]): Collider[] {
   return colliders.filter((c) => !c.playerOnly);
 }
 
-export function overlaps(x: number, z: number, rad: number, colliders: Collider[]): boolean {
+function hitsXZ(c: Collider, x: number, z: number, rad: number): boolean {
+  if (c.type === "circle") {
+    const dx = x - c.x;
+    const dz = z - c.z;
+    const rr = rad + c.r;
+    return dx * dx + dz * dz < rr * rr;
+  }
+  const cx = Math.max(c.minX, Math.min(x, c.maxX));
+  const cz = Math.max(c.minZ, Math.min(z, c.maxZ));
+  const dx = x - cx;
+  const dz = z - cz;
+  return dx * dx + dz * dz < rad * rad;
+}
+
+/** Feet above a collider's top clear it, so a jump can pass a low crate. Omit feet to block every column. */
+export function overlaps(x: number, z: number, rad: number, colliders: Collider[], feet?: number): boolean {
   for (const c of colliders) {
-    if (c.type === "circle") {
-      const dx = x - c.x;
-      const dz = z - c.z;
-      const rr = rad + c.r;
-      if (dx * dx + dz * dz < rr * rr) return true;
-    } else {
-      const cx = Math.max(c.minX, Math.min(x, c.maxX));
-      const cz = Math.max(c.minZ, Math.min(z, c.maxZ));
-      const dx = x - cx;
-      const dz = z - cz;
-      if (dx * dx + dz * dz < rad * rad) return true;
-    }
+    if (feet != null && c.maxY <= feet + 0.06) continue;
+    if (hitsXZ(c, x, z, rad)) return true;
   }
   return false;
+}
+
+/** Highest surface the feet can land on. Ignores tops that are still above the body. */
+export function standHeight(x: number, z: number, rad: number, colliders: Collider[], feet: number): number {
+  let floor = 0;
+  const probe = Math.max(0.12, rad * 0.42);
+  for (const c of colliders) {
+    if (c.maxY <= 0.02 || c.maxY > feet + 0.28) continue;
+    if (!hitsXZ(c, x, z, probe)) continue;
+    if (c.maxY > floor) floor = c.maxY;
+  }
+  return floor;
 }
 
 export function moveCircle(
@@ -31,11 +48,12 @@ export function moveCircle(
   dx: number,
   dz: number,
   colliders: Collider[],
+  feet?: number,
 ): { x: number; z: number } {
   let nx = x + dx;
-  if (overlaps(nx, z, rad, colliders)) nx = x;
+  if (overlaps(nx, z, rad, colliders, feet)) nx = x;
   let nz = z + dz;
-  if (overlaps(nx, nz, rad, colliders)) nz = z;
+  if (overlaps(nx, nz, rad, colliders, feet)) nz = z;
   return { x: nx, z: nz };
 }
 

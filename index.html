@@ -134,6 +134,7 @@
         </form>
       </div>
       <p id="chat-blip" hidden></p>
+      <button id="btn-ads" type="button">ADS</button>
       <button id="btn-fire" type="button">FIRE</button>
       <button id="btn-reload" type="button" aria-label="Reload">RELOAD</button>
       <div id="cluster">
@@ -212,12 +213,70 @@
         <input id="music-vol" type="range" min="0" max="1" step="0.05" value="0.5" />
         <label class="sens" for="sfx-vol">Sound effects <b id="sfx-value">0.50</b></label>
         <input id="sfx-vol" type="range" min="0" max="1" step="0.05" value="0.5" />
-        <label class="sens" for="look-sens">Look sensitivity <b id="look-sens-value">1.15</b></label>
-        <input id="look-sens" type="range" min="0.45" max="2.4" step="0.05" value="1.15" />
-        <p class="fine">Drag the right half of the screen to turn. Higher turns faster. Saved on this device.</p>
-        <label class="sens" for="fire-sens">Fire-drag sensitivity <b id="fire-sens-value">0.90</b></label>
-        <input id="fire-sens" type="range" min="0.35" max="2.2" step="0.05" value="0.9" />
-        <p class="fine">Hold FIRE to shoot. Drag that same thumb to aim. This slider only affects that drag.</p>
+        <div class="aim-grid">
+          <div>
+            <label class="sens" for="aim-mode">Aim assist <b id="aim-effective">Auto off</b></label>
+            <select id="aim-mode">
+              <option value="auto">Auto</option>
+              <option value="on">On</option>
+              <option value="off">Off</option>
+            </select>
+          </div>
+          <div>
+            <label class="sens" for="aim-strength">Assist strength <b id="aim-strength-value">70</b></label>
+            <input id="aim-strength" type="range" min="0" max="100" step="1" value="70" />
+          </div>
+          <div>
+            <label class="sens" for="aim-hip">Hip assist <b id="aim-hip-value">40</b></label>
+            <input id="aim-hip" type="range" min="0" max="100" step="1" value="40" />
+          </div>
+          <div>
+            <label class="sens" for="aim-dead">Touch deadzone <b id="aim-dead-value">6</b></label>
+            <input id="aim-dead" type="range" min="0" max="24" step="1" value="6" />
+          </div>
+          <div>
+            <label class="sens" for="aim-curve">Touch curve <b id="aim-curve-value">1.60</b></label>
+            <input id="aim-curve" type="range" min="1" max="2.6" step="0.05" value="1.6" />
+          </div>
+          <div>
+            <label class="sens" for="look-sens">Look sensitivity <b id="look-sens-value">1.15</b></label>
+            <input id="look-sens" type="range" min="0.45" max="2.4" step="0.05" value="1.15" />
+          </div>
+          <div>
+            <label class="sens" for="ads-sens">ADS sensitivity <b id="ads-sens-value">0.55</b></label>
+            <input id="ads-sens" type="range" min="0.25" max="1.2" step="0.05" value="0.55" />
+          </div>
+          <div>
+            <label class="sens" for="mouse-sens">Mouse sensitivity <b id="mouse-sens-value">1.00</b></label>
+            <input id="mouse-sens" type="range" min="0.4" max="2.4" step="0.05" value="1" />
+          </div>
+          <div>
+            <label class="sens" for="fire-sens">Fire-drag sensitivity <b id="fire-sens-value">0.90</b></label>
+            <input id="fire-sens" type="range" min="0.35" max="2.2" step="0.05" value="0.9" />
+          </div>
+          <div>
+            <label class="sens" for="fov">Field of view <b id="fov-value">78</b></label>
+            <input id="fov" type="range" min="60" max="100" step="1" value="78" />
+          </div>
+          <div>
+            <label class="sens" for="ads-mode">Aim down sights</label>
+            <select id="ads-mode">
+              <option value="toggle">Toggle</option>
+              <option value="hold">Hold</option>
+            </select>
+          </div>
+          <div>
+            <label class="check" for="invert-y"><input id="invert-y" type="checkbox" /> Invert Y</label>
+            <span class="cross-row">
+              <select id="cross-style" aria-label="Crosshair">
+                <option value="cross">Cross</option>
+                <option value="dot">Dot</option>
+                <option value="circle">Circle</option>
+              </select>
+              <input id="cross-color" type="color" value="#ffffff" aria-label="Crosshair color" />
+            </span>
+          </div>
+        </div>
         <div class="case-actions">
           <button id="btn-settings-close" type="button">Done</button>
         </div>

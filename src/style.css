@@ -541,12 +541,28 @@ button#revive:not([hidden]) { display: inline-flex; }
   z-index: 6;
   pointer-events: none;
 }
+#cross { --cross: #fff; }
 #cross::before, #cross::after {
   content: "";
   position: absolute;
-  background: #fff;
+  background: var(--cross);
   box-shadow: 0 0 0 1px #000;
 }
+#cross.dot { width: 8px; height: 8px; }
+#cross.dot::before { left: 1px; top: 1px; width: 6px; height: 6px; border-radius: 50%; }
+#cross.dot::after { display: none; }
+#cross.circle { width: 18px; height: 18px; }
+#cross.circle::before {
+  left: 0;
+  top: 0;
+  width: 14px;
+  height: 14px;
+  background: transparent;
+  border: 2px solid var(--cross);
+  border-radius: 50%;
+  box-shadow: none;
+}
+#cross.circle::after { left: 6px; top: 6px; width: 4px; height: 4px; border-radius: 50%; }
 #cross::before { left: 4.5px; top: 0; width: 2px; height: 11px; }
 #cross::after { top: 4.5px; left: 0; height: 2px; width: 11px; }
 #banner {
@@ -613,10 +629,28 @@ button#revive:not([hidden]) { display: inline-flex; }
 #intermission.on { display: flex; flex-direction: column; gap: 4px; align-items: center; }
 #intermission button { pointer-events: auto; background: var(--lime); color: #142006; border: 0; border-radius: 999px; font-weight: 800; padding: 6px 10px; }
 
-#stick, #cluster, #btn-fire, #btn-reload { display: none; }
+#stick, #cluster, #btn-fire, #btn-reload, #btn-ads { display: none; }
 body.touch-ui #cluster,
 body.touch-ui #btn-fire,
-body.touch-ui #btn-reload { display: block; }
+body.touch-ui #btn-reload,
+body.touch-ui #btn-ads { display: block; }
+#btn-ads {
+  position: absolute;
+  right: calc(118px + var(--pad-right));
+  bottom: calc(214px + var(--safe-bottom));
+  width: 64px;
+  height: 64px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 243, 223, 0.88);
+  color: #1a1020;
+  font-weight: 900;
+  font-size: 13px;
+  z-index: 7;
+  pointer-events: auto;
+  touch-action: none;
+}
+#btn-ads.on { background: #ffc14d; box-shadow: 0 0 0 3px #fff3df; }
 #stick {
   display: none;
   position: fixed;
@@ -962,7 +996,7 @@ body.touch-ui #kb-hint { display: none; }
 }
 #settings.on { display: flex; }
 .settings-card {
-  width: min(420px, 92vw);
+  width: min(720px, 96vw);
   background: #1c1324;
   border: 2px solid rgba(255, 243, 223, 0.22);
   border-radius: 16px;
@@ -970,7 +1004,29 @@ body.touch-ui #kb-hint { display: none; }
 }
 .settings-card h2 { margin: 0 0 10px; font-size: 26px; }
 .settings-card .sens { margin: 0 0 6px; }
-#look-sens, #fire-sens, #music-vol, #sfx-vol { width: 100%; margin: 4px 0 8px; touch-action: pan-x; }
+.settings-card {
+  max-height: calc(100dvh - var(--pad-top) - var(--pad-bottom) - 12px);
+  overflow: auto;
+}
+.aim-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 14px;
+  align-items: end;
+}
+.aim-grid select, .aim-grid input[type="range"], .cross-row { width: 100%; margin: 2px 0 6px; }
+.aim-grid select, .cross-row select {
+  background: #2a2033;
+  color: var(--cream);
+  border: 0;
+  border-radius: 8px;
+  padding: 4px 6px;
+  font-weight: 700;
+}
+.cross-row { display: flex; gap: 6px; align-items: center; }
+.cross-row input[type="color"] { width: 36px; height: 28px; padding: 0; border: 0; background: transparent; }
+.aim-grid .check { display: flex; gap: 6px; align-items: center; font-size: 13px; font-weight: 700; margin: 0 0 6px; }
+#look-sens, #fire-sens, #music-vol, #sfx-vol, .aim-grid input[type="range"] { width: 100%; margin: 2px 0 6px; touch-action: pan-x; }
 #btn-settings-shop {
   position: static;
   width: 44px;
@@ -984,6 +1040,12 @@ body.touch-ui #kb-hint { display: none; }
 }
 
 @media (max-height: 430px) {
+  #settings .eyebrow { display: none; }
+  .settings-card { padding: 6px 10px 8px; }
+  .settings-card h2 { font-size: 16px; margin-bottom: 2px; }
+  .aim-grid label.sens, .aim-grid .check { font-size: 11px; margin-bottom: 0; }
+  .aim-grid input[type="range"], .aim-grid select, #music-vol, #sfx-vol { margin: 0 0 2px; }
+  #settings .case-actions { margin-top: 2px; }
   .logo { font-size: 30px; }
   .lede, .how, .fine { display: none; }
   .map-card p { display: none; }

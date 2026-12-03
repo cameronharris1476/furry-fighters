@@ -53,6 +53,7 @@ export interface HudHooks {
   onMenu: () => void;
   onLookSens: (v: number) => void;
   onFireSens: (v: number) => void;
+  onAim: (patch: Partial<import("./aim").AimSettings>) => void;
   onMusic: (v: number) => void;
   onSfx: (v: number) => void;
   onMuteMenu: () => void;
@@ -162,6 +163,31 @@ export class Hud {
     look?.addEventListener("input", () => this.hooks.onLookSens(Number(look.value)));
     const fire = document.getElementById("fire-sens") as HTMLInputElement | null;
     fire?.addEventListener("input", () => this.hooks.onFireSens(Number(fire.value)));
+    const bindRange = (id: string, key: "strength" | "hip" | "deadzone" | "curve" | "adsSens" | "mouse" | "fov") => {
+      const el = document.getElementById(id) as HTMLInputElement | null;
+      el?.addEventListener("input", () => {
+        const read = document.getElementById(`${id}-value`);
+        if (read) read.textContent = key === "strength" || key === "hip" ? `${Math.round(Number(el.value))}` : Number(el.value).toFixed(key === "fov" ? 0 : 2);
+        this.hooks.onAim({ [key]: Number(el.value) });
+      });
+    };
+    bindRange("aim-strength", "strength");
+    bindRange("aim-hip", "hip");
+    bindRange("aim-dead", "deadzone");
+    bindRange("aim-curve", "curve");
+    bindRange("ads-sens", "adsSens");
+    bindRange("mouse-sens", "mouse");
+    bindRange("fov", "fov");
+    const aimMode = document.getElementById("aim-mode") as HTMLSelectElement | null;
+    aimMode?.addEventListener("change", () => this.hooks.onAim({ assistMode: aimMode.value as "auto" | "on" | "off" }));
+    const adsMode = document.getElementById("ads-mode") as HTMLSelectElement | null;
+    adsMode?.addEventListener("change", () => this.hooks.onAim({ adsMode: adsMode.value as "toggle" | "hold" }));
+    const invert = document.getElementById("invert-y") as HTMLInputElement | null;
+    invert?.addEventListener("change", () => this.hooks.onAim({ invertY: invert.checked }));
+    const cross = document.getElementById("cross-style") as HTMLSelectElement | null;
+    cross?.addEventListener("change", () => this.hooks.onAim({ cross: cross.value as "cross" | "dot" | "circle" }));
+    const crossColor = document.getElementById("cross-color") as HTMLInputElement | null;
+    crossColor?.addEventListener("input", () => this.hooks.onAim({ crossColor: crossColor.value }));
     const music = document.getElementById("music-vol") as HTMLInputElement | null;
     music?.addEventListener("input", () => this.hooks.onMusic(Number(music.value)));
     const sfx = document.getElementById("sfx-vol") as HTMLInputElement | null;
@@ -239,6 +265,43 @@ export class Hud {
     if (sens) sens.value = String(v);
     const read = document.getElementById("fire-sens-value");
     if (read) read.textContent = (Number.isFinite(v) ? v : 0.9).toFixed(2);
+  }
+
+  setAds(on: boolean): void {
+    document.getElementById("btn-ads")?.classList.toggle("on", on);
+  }
+
+  syncAim(aim: import("./aim").AimSettings): void {
+    const setRange = (id: string, value: number, digits = 2) => {
+      const el = document.getElementById(id) as HTMLInputElement | null;
+      if (el && document.activeElement !== el) el.value = String(value);
+      const read = document.getElementById(`${id}-value`);
+      if (read) read.textContent = digits === 0 ? `${Math.round(value)}` : value.toFixed(digits);
+    };
+    setRange("aim-strength", aim.strength, 0);
+    setRange("aim-hip", aim.hip, 0);
+    setRange("aim-dead", aim.deadzone, 0);
+    setRange("aim-curve", aim.curve);
+    setRange("ads-sens", aim.adsSens);
+    setRange("mouse-sens", aim.mouse);
+    setRange("fov", aim.fov, 0);
+    setRange("look-sens", aim.look);
+    setRange("fire-sens", aim.fire);
+    const aimMode = document.getElementById("aim-mode") as HTMLSelectElement | null;
+    if (aimMode) aimMode.value = aim.assistMode;
+    const adsMode = document.getElementById("ads-mode") as HTMLSelectElement | null;
+    if (adsMode) adsMode.value = aim.adsMode;
+    const invert = document.getElementById("invert-y") as HTMLInputElement | null;
+    if (invert) invert.checked = aim.invertY;
+    const cross = document.getElementById("cross-style") as HTMLSelectElement | null;
+    if (cross) cross.value = aim.cross;
+    const color = document.getElementById("cross-color") as HTMLInputElement | null;
+    if (color) color.value = aim.crossColor;
+    const effective = document.getElementById("aim-effective");
+    if (effective) {
+      const on = aim.assistMode === "on" || (aim.assistMode === "auto" && (document.body.classList.contains("touch-ui") || !window.matchMedia("(pointer: fine)").matches));
+      effective.textContent = aim.assistMode === "auto" ? (on ? "Auto on" : "Auto off") : on ? "On" : "Off";
+    }
   }
 
   setChatVisible(on: boolean): void {

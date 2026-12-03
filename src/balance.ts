@@ -315,7 +315,7 @@ export function moveSpeed(build: BuildState): number {
 }
 
 export function jumpVelocity(_build: BuildState): number {
-  return 7.5;
+  return 8.5;
 }
 
 export function coopActive(players: number): boolean {

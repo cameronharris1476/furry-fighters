@@ -483,7 +483,9 @@ function driveSkinned(e: Enemy, dt: number, moving: boolean): boolean {
   else if (e.state === "windup" || e.state === "tearing" || e.state === "pound" || e.state === "screech") key = "Attack";
   else if (e.state === "charge" || e.state === "leap") key = "Gallop";
   else if (moving) key = "Walk";
-  if (e.clip !== key) {
+  const live = e.skinned.actions[key];
+  const stalled = e.clip === key && !!live && !live.isRunning() && e.alive && e.state !== "dead";
+  if (e.clip !== key || stalled) {
     playClip(e.skinned.actions, key, key === "Death" || key === "Hit");
     e.clip = key;
   }

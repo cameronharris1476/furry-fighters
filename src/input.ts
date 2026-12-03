@@ -29,6 +29,9 @@ export class Input {
   repairHeld = false;
   interactHeld = false;
   locked = false;
+  adsMode: "toggle" | "hold" = "toggle";
+  private adsHeld = false;
+  private adsLatched = false;
   edges: InputEdges = {
     jump: false,
     reload: false,
@@ -91,14 +94,38 @@ export class Input {
     });
 
     const canvas = document.getElementById("view");
+    canvas?.addEventListener("contextmenu", (e) => e.preventDefault());
     canvas?.addEventListener("mousedown", (e) => {
+      if (e.button === 2) {
+        if (!document.body.classList.contains("touch-ui")) this.noteAds(true);
+        e.preventDefault();
+        return;
+      }
       if (e.button !== 0) return;
       if (document.body.classList.contains("touch-ui")) return;
       this.fireHeld = true;
       canvas.requestPointerLock();
     });
     window.addEventListener("mouseup", (e) => {
+      if (e.button === 2) this.noteAds(false);
       if (e.button === 0 && !document.body.classList.contains("touch-ui")) this.fireHeld = false;
+    });
+    const ads = document.getElementById("btn-ads");
+    const adsDown = (e: Event) => {
+      e.stopPropagation();
+      e.preventDefault();
+      if (this.adsMode === "hold") this.adsHeld = true;
+      else this.adsLatched = !this.adsLatched;
+      ads?.classList.toggle("on", this.aiming());
+    };
+    ads?.addEventListener("pointerdown", adsDown);
+    ads?.addEventListener("pointerup", () => {
+      if (this.adsMode === "hold") this.adsHeld = false;
+      ads?.classList.toggle("on", this.aiming());
+    });
+    ads?.addEventListener("pointercancel", () => {
+      this.adsHeld = false;
+      ads?.classList.toggle("on", this.aiming());
     });
     document.addEventListener("pointerlockchange", () => {
       this.locked = document.pointerLockElement === canvas;
@@ -306,6 +333,22 @@ export class Input {
     }
     this.moveX = mx;
     this.moveY = my;
+  }
+
+  setAdsMode(mode: "toggle" | "hold"): void {
+    this.adsMode = mode;
+    if (mode === "hold") this.adsLatched = false;
+    document.getElementById("btn-ads")?.classList.toggle("on", this.aiming());
+  }
+
+  noteAds(down: boolean): void {
+    if (this.adsMode === "hold") this.adsHeld = down;
+    else if (down) this.adsLatched = !this.adsLatched;
+    document.getElementById("btn-ads")?.classList.toggle("on", this.aiming());
+  }
+
+  aiming(): boolean {
+    return this.adsMode === "hold" ? this.adsHeld : this.adsLatched;
   }
 
   pollMove(): { x: number; y: number } {

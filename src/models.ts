@@ -486,10 +486,14 @@ export function playClip(actions: Record<string, THREE.AnimationAction>, key: st
   const next = names.map((name) => actions[name]).find(Boolean);
   if (!next) return;
   for (const action of Object.values(actions)) {
-    if (action !== next && action.isRunning()) action.fadeOut(0.15);
+    if (action !== next && action.isRunning()) action.fadeOut(0.12);
   }
-  if (next.isRunning()) return;
-  next.reset().fadeIn(0.15).play();
+  // A clip that is still "running" while it fades out used to be ignored. The
+  // caller then stored that clip name and never asked again, so the weight hit
+  // zero and the Mixamo bind pose (a T-pose) showed through.
+  if (next.isRunning() && next.getEffectiveWeight() > 0.35) return;
+  next.enabled = true;
+  next.reset().setEffectiveWeight(1).play();
   next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
   next.clampWhenFinished = once;
 }

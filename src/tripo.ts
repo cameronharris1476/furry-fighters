@@ -93,20 +93,22 @@ function armTrack(root: THREE.Object3D, name: string, times: number[], swings: n
 function makeClips(kind: EnemyKind, root: THREE.Object3D, rests: Map<string, THREE.Quaternion>): THREE.AnimationClip[] {
   const heavy = kind === "chud";
   const leg = heavy ? 0.42 : 0.7;
-  const times = [0, 0.25, 0.5, 0.75, 1];
-  const s = (t: number, amp: number, phase = 1) => Math.sin(t * Math.PI * 2) * amp * phase;
-  const walkLegs = (phase: number): [number, number, number][] => times.map((t) => [0, 0, s(t, leg, phase)]);
-  const hip = times.map((t) => [s(t, heavy ? 0.22 : 0.04), 0, heavy ? 0.06 : 0.04] as [number, number, number]);
   const tracks = (...items: (THREE.KeyframeTrack | null)[]) => items.filter((item): item is THREE.KeyframeTrack => !!item);
+  const limpTimes = [0, 0.28, 0.55, 0.78, 1];
+  const drag = (t: number) => Math.sin(t * Math.PI * 2) * 0.22;
+  const step = (t: number) => Math.sin(t * Math.PI * 2);
   const walk = new THREE.AnimationClip("Walk", 1, tracks(
-    track(rests, B.hips, times, hip),
-    track(rests, B.upL, times, walkLegs(1)),
-    track(rests, B.upR, times, walkLegs(-1)),
-    track(rests, B.legL, times, times.map((t) => [0, 0, Math.max(0, -s(t, 1, 1)) * 0.85])),
-    track(rests, B.legR, times, times.map((t) => [0, 0, Math.max(0, -s(t, 1, -1)) * 0.85])),
-    armTrack(root, B.armL, times, times.map((t) => s(t, heavy ? 0.28 : 0.5, -1))),
-    armTrack(root, B.armR, times, times.map((t) => s(t, heavy ? 0.28 : 0.5, 1))),
-    track(rests, B.spine, times, times.map((t) => [0, s(t, heavy ? 0.06 : 0.1), 0.06])),
+    track(rests, B.hips, limpTimes, limpTimes.map((t) => [step(t) * 0.04, 0, 0.12])),
+    track(rests, B.spine, limpTimes, limpTimes.map((t) => [0.42, step(t) * 0.05, 0.06])),
+    track(rests, B.head, limpTimes, limpTimes.map((t) => [-0.2, step(t) * 0.08, 0.04])),
+    track(rests, B.upL, limpTimes, limpTimes.map((t) => [0, 0, step(t) * 0.9])),
+    track(rests, B.upR, limpTimes, limpTimes.map((t) => [0, 0.15, -0.35 + drag(t)])),
+    track(rests, B.legL, limpTimes, limpTimes.map((t) => [0, 0, Math.max(0, -step(t)) * 1.05])),
+    track(rests, B.legR, limpTimes, limpTimes.map((t) => [0, 0, 0.55])),
+    track(rests, B.foreL, limpTimes, limpTimes.map((t) => [0.85 + step(t) * 0.12, 0, 0])),
+    track(rests, B.foreR, limpTimes, limpTimes.map((t) => [0.7, 0, 0])),
+    armTrack(root, B.armL, limpTimes, limpTimes.map((t) => 0.42 + step(t) * 0.48), limpTimes.map((t) => -0.35 + step(t) * 0.12)),
+    armTrack(root, B.armR, limpTimes, limpTimes.map((t) => 0.2 + drag(t)), limpTimes.map(() => 0.42)),
   ));
   const runT = [0, 0.15, 0.3, 0.45, 0.6];
   const rs = (t: number, amp: number, phase = 1) => Math.sin((t / 0.6) * Math.PI * 2) * amp * phase;
@@ -248,6 +250,13 @@ export function spawnTripo(kind: EnemyKind, gltf: GLTF, height: number): Skinned
   const mixer = new THREE.AnimationMixer(object);
   const actions: Record<string, THREE.AnimationAction> = {};
   for (const clip of clips) actions[clip.name] = mixer.clipAction(clip);
+  const phase = Math.random();
+  for (const action of Object.values(actions)) action.time = phase * action.getClip().duration;
+  if (actions.Walk) actions.Walk.timeScale = 0.62 + phase * 0.38;
+  if (actions.Idle) actions.Idle.timeScale = 0.8 + (1 - phase) * 0.35;
   actions.Idle?.play();
+  object.traverse((obj) => {
+    obj.frustumCulled = false;
+  });
   return { object, mixer, actions };
 }
