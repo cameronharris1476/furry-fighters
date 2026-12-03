@@ -2061,8 +2061,7 @@ export class Game {
     this.equip(owned[(i + dir + owned.length) % owned.length], false);
   }
 
-  private equip(id: WeaponId, silent: boolean): void {
-    if (!this.build.guns[id].owned) return;
+  private mountView(id: WeaponId | "revolver"): void {
     if (this.view) {
       this.camera.remove(this.view.root);
       this.view.dispose();
@@ -2070,6 +2069,11 @@ export class Game {
     const folk = folkById(this.folkId);
     this.view = buildGun(id, { fur: folk.skin, sleeveColor: folk.shirt });
     this.camera.add(this.view.root);
+  }
+
+  private equip(id: WeaponId, silent: boolean): void {
+    if (!this.build.guns[id].owned) return;
+    this.mountView(id);
     this.player.weapon = id;
     this.player.reloadT = 0;
     if ((this.player.mags[id] ?? 0) <= 0) this.player.mags[id] = computeGun(this.build, id).mag;
@@ -3910,6 +3914,7 @@ export class Game {
       },
       lookAt: (kind?: EnemyKind) => game.lookAt(kind),
       equip: (id: WeaponId) => game.equip(id, true),
+      showView: (id: WeaponId | "revolver") => game.mountView(id),
       viewAudit: (ads = false) => game.viewAudit(ads),
       viewDebug: () => {
         const view = game.view;

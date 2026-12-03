@@ -262,12 +262,12 @@ export function previewWeapon(id: WeaponId | "hammer" | "grenade"): THREE.Group 
   return built.root;
 }
 
-export function buildGun(id: WeaponId, colors?: HandOptions): Viewmodel {
+export function buildGun(id: WeaponId | "revolver", colors?: HandOptions): Viewmodel {
   const root = new THREE.Group();
   const owned = bag();
   let muzzle = new THREE.Vector3(0, 0.04, -0.24);
   let hold = new THREE.Vector3(0.28, -0.24, -0.48);
-  const length = id === "rifle" ? 0.62 : id === "shotgun" ? 0.56 : id === "smg" ? 0.48 : 0.34;
+  const length = id === "rifle" ? 0.62 : id === "shotgun" ? 0.56 : id === "smg" ? 0.48 : id === "revolver" ? 0.4 : 0.34;
   const glb = takeGunModel(id);
   let gripAt = new THREE.Vector3(0.01, -0.04, 0.02);
   let sightAt = new THREE.Vector3(0, 0.04, -0.08);
@@ -330,7 +330,7 @@ export function buildGun(id: WeaponId, colors?: HandOptions): Viewmodel {
   arm.position.copy(gripAt).addScaledVector(elbow, 0.12);
   arm.frustumCulled = false;
   pivot.add(arm);
-  if (id !== "sidearm") {
+  if (id !== "sidearm" && id !== "revolver") {
     const support = createHand(0.009, { sleeve: true, arm: false, fur, sleeveColor: sleeve });
     support.scale.setScalar(0.7);
     support.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0.15).normalize());

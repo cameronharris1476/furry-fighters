@@ -28,6 +28,7 @@ export const MODEL = {
   nyx: TRIPO.nyx,
   folk: "./assets/people/farmer.glb",
   sidearm: "./assets/guns/pistol.glb",
+  revolver: "./assets/guns/revolver.glb",
   smg: "./assets/guns/smg.glb",
   shotgun: "./assets/guns/shotgun.glb",
   rifle: "./assets/guns/rifle.glb",
@@ -678,8 +679,8 @@ export function takeCover(id: CoverId, w: number, h: number, d: number): THREE.O
   return object;
 }
 
-export function takeGunModel(id: WeaponId): THREE.Object3D | null {
-  const gltf = cache.get(MODEL[id]);
+export function takeGunModel(id: WeaponId | "revolver"): THREE.Object3D | null {
+  const gltf = cache.get(id === "revolver" ? MODEL.revolver : MODEL[id]);
   if (!gltf) return null;
   const object = gltf.scene.clone(true);
   object.traverse((obj) => {
