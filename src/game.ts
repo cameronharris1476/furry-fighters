@@ -2180,7 +2180,7 @@ export class Game {
       const span = (FOLK.length - 1) * 0.58;
       rig.group.position.set(9.45 - span / 2 + i * 0.58, 0, 0.05);
       rig.group.userData.home = rig.group.position.clone();
-      rig.group.rotation.y = -1.05;
+      rig.group.rotation.y = -0.35;
       g.add(rig.group);
       return rig;
     });

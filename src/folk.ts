@@ -227,34 +227,42 @@ function twist(bone: THREE.Object3D | undefined, x: number, y: number, z: number
 }
 
 function holdPreview(bob: THREE.Object3D, model: THREE.Object3D, id: FolkId): void {
-  const two = id === "rusty" || id === "boone" || id === "wyatt";
-  twist(model.getObjectByName("UpperArmR"), -1.35, 0.05, 0.55);
-  twist(model.getObjectByName("LowerArmR"), 0.1, 0, -0.55);
-  if (two) {
-    twist(model.getObjectByName("UpperArmL"), -1.1, -0.05, -0.4);
-    twist(model.getObjectByName("LowerArmL"), 0, 0, 0.45);
+  const kind = PREVIEW_HOLD[id];
+  if (kind === "hammer") {
+    twist(model.getObjectByName("UpperArmR"), 0.45, 0, 0.55);
+    twist(model.getObjectByName("LowerArmR"), 0, 0, -0.85);
+    twist(model.getObjectByName("UpperArmL"), 0.55, 0, 0.2);
+    twist(model.getObjectByName("LowerArmL"), 0, 0, 0.25);
   } else {
-    twist(model.getObjectByName("UpperArmL"), 0.4, 0, 0.12);
-    twist(model.getObjectByName("LowerArmL"), 0.1, 0, 0.15);
+    twist(model.getObjectByName("UpperArmR"), -1.6, 0, 1.3);
+    twist(model.getObjectByName("LowerArmR"), 0, 0, -0.9);
+    twist(model.getObjectByName("UpperArmL"), -1.6, 0, -1.1);
+    twist(model.getObjectByName("LowerArmL"), 0, 0, 0.8);
   }
   model.updateMatrixWorld(true);
+  const prop = previewWeapon(kind);
+  const length = kind === "sidearm" ? 0.55 : kind === "smg" ? 0.72 : kind === "shotgun" ? 0.9 : kind === "rifle" ? 0.95 : kind === "hammer" ? 0.72 : 0.34;
+  prop.updateMatrixWorld(true);
+  const size = new THREE.Box3().setFromObject(prop).getSize(new THREE.Vector3());
+  const long = Math.max(size.x, size.y, size.z, 0.05);
+  prop.scale.multiplyScalar(length / long);
+  if (kind === "hammer") prop.rotation.set(-0.7, 0.4, 0.8);
+  else prop.rotation.x = 0.42;
   const hand = model.getObjectByName("HandR");
-  const prop = previewWeapon(PREVIEW_HOLD[id]);
-  prop.userData.holster = true;
-  if (!hand) {
-    prop.position.set(0.2, 1.05, 0.3);
-    bob.add(prop);
-    return;
+  const at = new THREE.Vector3();
+  if (hand) hand.getWorldPosition(at);
+  else at.set(-0.05, 1.05, 0.32);
+  bob.worldToLocal(at);
+  prop.position.copy(at);
+  if (kind === "hammer") {
+    prop.position.y += 0.18;
+    prop.position.z -= 0.02;
+  } else {
+    prop.position.y -= 0.08;
+    prop.position.z += 0.2;
   }
-  const scale = new THREE.Vector3();
-  hand.getWorldScale(scale);
-  const unit = 1 / (Math.abs(scale.y) || 1);
-  prop.scale.setScalar(unit);
-  const handQ = hand.getWorldQuaternion(new THREE.Quaternion());
-  const aim = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0.12, -0.42, 1).normalize());
-  prop.quaternion.copy(handQ).invert().multiply(aim);
-  prop.position.set(0.02 * unit, 0.05 * unit, 0.04 * unit);
-  hand.add(prop);
+  prop.userData.holster = true;
+  bob.add(prop);
 }
 
 function swingBone(bone: THREE.Object3D | undefined, x: number, hang = 0): void {
