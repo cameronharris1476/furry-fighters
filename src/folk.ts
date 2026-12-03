@@ -241,25 +241,25 @@ function holdPreview(bob: THREE.Object3D, model: THREE.Object3D, id: FolkId): vo
   }
   model.updateMatrixWorld(true);
   const prop = previewWeapon(kind);
-  const length = kind === "sidearm" ? 0.55 : kind === "smg" ? 0.72 : kind === "shotgun" ? 0.9 : kind === "rifle" ? 0.95 : kind === "hammer" ? 0.72 : 0.34;
+  const length = kind === "sidearm" ? 0.58 : kind === "smg" ? 0.78 : kind === "shotgun" ? 0.92 : kind === "rifle" ? 0.98 : kind === "hammer" ? 0.7 : 0.32;
+  prop.rotation.set(0, 0, 0);
   prop.updateMatrixWorld(true);
   const size = new THREE.Box3().setFromObject(prop).getSize(new THREE.Vector3());
-  const long = Math.max(size.x, size.y, size.z, 0.05);
-  prop.scale.multiplyScalar(length / long);
-  if (kind === "hammer") prop.rotation.set(-0.7, 0.4, 0.8);
-  else prop.rotation.x = 0.42;
+  if (size.y > size.z && size.y > size.x) prop.rotateX(Math.PI / 2);
+  else if (size.x > size.z && size.x > size.y) prop.rotateY(-Math.PI / 2);
+  prop.rotateX(kind === "hammer" ? -0.25 : 0.32);
+  prop.updateMatrixWorld(true);
+  const laid = new THREE.Box3().setFromObject(prop).getSize(new THREE.Vector3());
+  prop.scale.multiplyScalar(length / Math.max(laid.x, laid.y, laid.z, 0.05));
   const hand = model.getObjectByName("HandR");
   const at = new THREE.Vector3();
   if (hand) hand.getWorldPosition(at);
-  else at.set(-0.05, 1.05, 0.32);
+  else at.set(0, 1.02, 0.4);
   bob.worldToLocal(at);
-  prop.position.copy(at);
   if (kind === "hammer") {
-    prop.position.y += 0.18;
-    prop.position.z -= 0.02;
+    prop.position.set(at.x, at.y + 0.12, at.z);
   } else {
-    prop.position.y -= 0.08;
-    prop.position.z += 0.2;
+    prop.position.set(0, 1.0, 0.46);
   }
   prop.userData.holster = true;
   bob.add(prop);
